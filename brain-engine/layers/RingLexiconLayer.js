@@ -12,6 +12,8 @@
 //   - 연결 키 = tb_trans_log_id (공식)
 //   - getWordData가 tb_trans_logs.id → tp_phrases 조회
 
+import { recordUsageEvent } from '../connectors/usageEvents.js';
+
 export class RingLexiconLayer {
   async handle(ctx) {
     const action = ctx.payload?.action || ctx.action;
@@ -297,6 +299,24 @@ export class RingLexiconLayer {
       .select()
       .single();
     if (error) return { ...ctx, _error: { code: 'DB_INSERT_ERROR', message: error.message } };
+
+    // T1: vocabulary_saved — fail-soft, never blocks saveWord success
+    try {
+      await recordUsageEvent({
+        event_type: 'vocabulary_saved',
+        actor_ref: `user:${user_id}`,
+        surface: word,
+        experience_id: trans_id || null,
+        source_ref: data?.id ? `user_vocabulary:${data.id}` : null,
+        payload: {
+          meaning_surface: meaning_kr ?? null,
+          session_ref: source_session_id ?? null,
+        },
+      });
+    } catch (e) {
+      console.warn('[saveWord] usage event skipped:', e?.message || e);
+    }
+
     return { ...ctx, result: data };
   }
 
@@ -320,6 +340,29 @@ export class RingLexiconLayer {
       Object.entries(fields).filter(([k]) => allowed.includes(k))
     );
     if (!Object.keys(update).length) return { ...ctx, _error: { code: 'NO_FIELDS', message: 'No valid fields to update' } };
+
+    // T2: capture before-state only when meaning may change
+    let meaningBefore = null;
+    let surfaceWord = null;
+    let transId = null;
+    if (Object.prototype.hasOwnProperty.call(update, 'meaning_kr')) {
+      try {
+        const { data: prev } = await ctx.supabase
+          .from('user_vocabulary')
+          .select('word, meaning_kr, trans_id')
+          .eq('id', id)
+          .eq('user_id', user_id)
+          .maybeSingle();
+        if (prev) {
+          meaningBefore = prev.meaning_kr ?? null;
+          surfaceWord = prev.word ?? null;
+          transId = prev.trans_id ?? null;
+        }
+      } catch (e) {
+        /* fail-soft: still update */
+      }
+    }
+
     const { data, error } = await ctx.supabase
       .from('user_vocabulary')
       .update(update)
@@ -328,6 +371,33 @@ export class RingLexiconLayer {
       .select()
       .single();
     if (error) return { ...ctx, _error: { code: 'DB_UPDATE_ERROR', message: error.message } };
+
+    // T2: vocabulary_meaning_updated — only when meaning_kr is in the update
+    if (Object.prototype.hasOwnProperty.call(update, 'meaning_kr')) {
+      try {
+        const after = update.meaning_kr ?? null;
+        const before = meaningBefore;
+        if (String(before ?? '') !== String(after ?? '')) {
+          await recordUsageEvent({
+            event_type: 'vocabulary_meaning_updated',
+            actor_ref: `user:${user_id}`,
+            surface: surfaceWord || data?.word || null,
+            experience_id: transId || data?.trans_id || null,
+            source_ref: `user_vocabulary:${id}`,
+            payload: {
+              meaning_before: before,
+              meaning_after: after,
+              ...(Object.prototype.hasOwnProperty.call(update, 'memo')
+                ? { memo: update.memo }
+                : {}),
+            },
+          });
+        }
+      } catch (e) {
+        console.warn('[updateVocabulary] usage event skipped:', e?.message || e);
+      }
+    }
+
     return { ...ctx, result: data };
   }
 

@@ -39,42 +39,62 @@ export default function ChatBubble({
   const [isEditing, setIsEditing] = useState(false);
   const [showWordBreakdown, setShowWordBreakdown] = useState(false);
   const [editedText, setEditedText] = useState(translated);
+  const [displayTranslated, setDisplayTranslated] = useState(translated);
   const inputRef = useRef<HTMLInputElement>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressTriggered = useRef(false);
 
   useEffect(() => {
-    if (translated && translated !== original) {
-      navigator.clipboard.writeText(translated)
+    if (displayTranslated && displayTranslated !== original) {
+      navigator.clipboard.writeText(displayTranslated)
         .then(() => {
           setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
+          const t = setTimeout(() => setCopied(false), 1500);
+          return () => clearTimeout(t);
         })
         .catch(() => {});
     }
   }, [translated, original]);
 
   useEffect(() => {
+    setDisplayTranslated(translated);
+    setEditedText(translated);
+  }, [translated]);
+
+  useEffect(() => {
     if (isEditing && inputRef.current) {
       inputRef.current.focus();
+      inputRef.current.select();
     }
   }, [isEditing]);
 
   const handleSaveEdit = async () => {
     const finalText = editedText.trim();
-    if (!finalText || finalText === translated) {
+    const before = (displayTranslated || translated || '').trim();
+    if (!finalText || finalText === before) {
       setIsEditing(false);
       return;
     }
-    await fetch('/api/brainpool/learn', {
+    // T3: translation_revised — not re-translate; record surface before/after
+    await fetch('/api/brainpool', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
-      body: JSON.stringify({ device_id: deviceId, original, translated: finalText }),
+      body: JSON.stringify({
+        action: 'translation_revised',
+        device_id: deviceId,
+        original,
+        surface_before: before,
+        surface_after: finalText,
+        sourceLang,
+        targetLang,
+      }),
     }).catch((e) => console.error('번역 수정 저장 실패:', e));
+    setDisplayTranslated(finalText);
     setIsEditing(false);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Escape') { setEditedText(translated); setIsEditing(false); }
+    if (e.key === 'Escape') { setEditedText(displayTranslated); setIsEditing(false); }
     if (e.key === 'Enter') handleSaveEdit();
   };
 
@@ -85,154 +105,147 @@ export default function ChatBubble({
     onWordClick?.(word, { x: rect.left + rect.width / 2, y: rect.bottom });
   };
 
-  const handleTouchStart = () => {
+  const startLongPress = () => {
+    longPressTriggered.current = false;
     longPressTimer.current = setTimeout(() => {
+      longPressTriggered.current = true;
       setIsEditing(true);
-      setEditedText(translated);
-      longPressTimer.current = null;
-    }, 600);
+      setEditedText(displayTranslated);
+    }, 500);
   };
 
-  const handleTouchEnd = () => {
+  const endLongPress = () => {
     if (longPressTimer.current) {
       clearTimeout(longPressTimer.current);
       longPressTimer.current = null;
     }
   };
 
-  const handleSpeak = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const ttsLang = targetLang === 'vi' ? 'vi-VN' : 'ko-KR';
-
-    if (audioUrl) {
-      // 제스처 안에서 play 시작 (await 전에 동기 호출 체인)
-      void playAudioUrl(audioUrl).then((ok) => {
-        if (!ok) speakNow(translated, ttsLang);
-      });
+  const handleBubbleClick = () => {
+    if (longPressTriggered.current) {
+      longPressTriggered.current = false;
       return;
     }
-
-    speakNow(translated, ttsLang);
+    onClick?.();
   };
 
-  const langLabel = sourceLang && targetLang
-    ? `${sourceLang.toUpperCase()} → ${targetLang.toUpperCase()}`
-    : '';
+  const ttsLang = targetLang === 'ko' ? 'ko-KR' : 'vi-VN';
 
-  const alignClass = isFirstLang ? styles.wrapperMine : styles.wrapperOther;
-  const langLabelClass = sourceLang === 'ko' ? styles.langKo : styles.langVi;
-  // 번역문이 KO 또는 VI이면 단어 클릭 가능
+  const handleSpeak = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (audioUrl) {
+      try {
+        const ok = await playAudioUrl(audioUrl);
+        if (!ok) speakNow(displayTranslated, ttsLang);
+      } catch {
+        speakNow(displayTranslated, ttsLang);
+      }
+      return;
+    }
+    speakNow(displayTranslated, ttsLang);
+  };
+
   const isTokenizable =
-    targetLang === 'vi' ||
-    targetLang === 'ko' ||
-    sourceLang === 'vi' ||
-    sourceLang === 'ko';
+    targetLang === 'ko' || targetLang === 'vi' || !targetLang;
+
   const tokens: LearningToken[] = isTokenizable
-    ? tokenizeForLearning(translated, targetLang === 'ko' ? 'ko' : 'vi')
+    ? tokenizeForLearning(displayTranslated, targetLang === 'ko' ? 'ko' : 'vi')
     : [];
   const learningTokens = tokens.filter((token) => token.clickable);
 
+  const wrapperClass = isFirstLang ? styles.wrapperMine : styles.wrapperOther;
+
   return (
-    <div className={`${styles.bubble} ${alignClass}`} onClick={onClick}>
-      <div className={styles.meta}>
-        <span className={`${styles.langLabel} ${langLabelClass}`}>{langLabel}</span>
-        {copied && <span className={styles.copied}>📋 복사됨</span>}
-      </div>
-
-      {isEditing ? (
-        <input
-          ref={inputRef}
-          type="text"
-          value={editedText}
-          onChange={(e) => setEditedText(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onBlur={handleSaveEdit}
-          onClick={(e) => e.stopPropagation()}
-          className={`bubble-translated ${styles.editInput}`}
-        />
-      ) : (
-        <div
-          className={`bubble-translated ${styles.translated}`}
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-          onMouseLeave={handleTouchEnd}
-          title="단어 클릭: 사전 | 길게 누르기: 번역 수정"
-        >
-          {isTokenizable ? (
-            tokens.map((token, i) => (
-              token.clickable ? (
-                <span key={i} className={styles.word} onClick={(e) => handleWordClick(e, token.lookupText || token.text)}>
-                  {token.text}
-                </span>
-              ) : (
-                <span key={i} className={styles.nonLearningToken}>{token.text}</span>
-              )
-            ))
-          ) : (
-            translated
-          )}
-        </div>
-      )}
-
-      {isTokenizable && learningTokens.length > 0 && !isEditing && (
-        <div className={styles.wordBreakdown} onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            className={styles.wordBreakdownToggle}
-            onClick={() => setShowWordBreakdown(prev => !prev)}
-            aria-expanded={showWordBreakdown}
-          >
-            🔎 학습 단어 보기 {showWordBreakdown ? '▲' : '▼'}
-          </button>
-          {showWordBreakdown && (
-            <div className={styles.wordBreakdownList}>
-              {learningTokens.map((token, i) => (
-                <button
-                  key={`${token.lookupText}-${i}`}
-                  type="button"
-                  className={styles.wordBreakdownWord}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    onWordClick?.(token.lookupText, { x: rect.left + rect.width / 2, y: rect.bottom });
-                  }}
-                >
-                  {token.text}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className={`bubble-original ${styles.original}`}>{original}</div>
-
-      <div className={`bubble-meta ${styles.metaRow}`}>
-        {emotion && <span className={`bubble-emotion emotion-${emotion}`}>{emotion}</span>}
-        {riskScore !== undefined && riskScore > 0.3 && (
-          <span className={`bubble-risk ${riskScore >= 0.7 ? 'risk-high' : 'risk-mid'}`}>
-            ⚠{Math.round(riskScore * 100)}
+    <div
+      className={wrapperClass}
+      onClick={handleBubbleClick}
+      onTouchStart={startLongPress}
+      onTouchEnd={endLongPress}
+      onMouseDown={startLongPress}
+      onMouseUp={endLongPress}
+      onMouseLeave={endLongPress}
+    >
+      <div className={styles.bubble}>
+        <div className={styles.meta}>
+          <span className={styles.langLabel}>
+            {(sourceLang || '?').toUpperCase()} → {(targetLang || '?').toUpperCase()}
           </span>
+          {copied && <span className={styles.copied}>copied</span>}
+        </div>
+
+        {isEditing ? (
+          <input
+            ref={inputRef}
+            type="text"
+            value={editedText}
+            onChange={(e) => setEditedText(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onBlur={handleSaveEdit}
+            className={`bubble-translated ${styles.editInput}`}
+          />
+        ) : (
+          <div className={`bubble-translated ${styles.translated}`}>
+            {isTokenizable && tokens.length > 0 ? (
+              tokens.map((token, i) =>
+                token.clickable ? (
+                  <span
+                    key={i}
+                    className={styles.word}
+                    onClick={(e) => handleWordClick(e, token.text)}
+                  >
+                    {token.text}
+                  </span>
+                ) : (
+                  <span key={i} className={styles.nonLearningToken}>{token.text}</span>
+                )
+              )
+            ) : (
+              displayTranslated
+            )}
+          </div>
         )}
-        <button
-          type="button"
-          onClick={handleSpeak}
-          style={{
-            background: 'none',
-            border: 'none',
-            cursor: 'pointer',
-            fontSize: '16px',
-            padding: '0 4px',
-            opacity: audioUrl ? 1 : 0.5,
-            minWidth: 32,
-            minHeight: 32,
-          }}
-          title={audioUrl ? '원어민 발음' : '기계음 발음 (TTS)'}
-          aria-label={audioUrl ? '원어민 발음 듣기' : 'TTS 발음 듣기'}
-        >
-          🔊
-        </button>
-        <span>{new Date(timestamp).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}</span>
+
+        {isTokenizable && learningTokens.length > 0 && !isEditing && (
+          <div className={styles.wordBreakdown}>
+            <button
+              type="button"
+              className={styles.wordBreakdownToggle}
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowWordBreakdown((v) => !v);
+              }}
+            >
+              {showWordBreakdown ? '학습 단어 접기' : '학습 단어 보기'} ▾
+            </button>
+            {showWordBreakdown && (
+              <div className={styles.wordBreakdownList}>
+                {learningTokens.map((token, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    className={styles.wordBreakdownWord}
+                    onClick={(e) => handleWordClick(e, token.text)}
+                  >
+                    {token.text}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className={`bubble-original ${styles.original}`}>{original}</div>
+
+        <div className={styles.metaRow}>
+          <span>{emotion || 'neutral'}</span>
+          <button type="button" onClick={handleSpeak} aria-label="speak" style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+            🔊
+          </button>
+          <span>{timestamp ? new Date(timestamp).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : ''}</span>
+          {typeof riskScore === 'number' && riskScore > 0 && (
+            <span title="risk">⚠ {riskScore}</span>
+          )}
+        </div>
       </div>
     </div>
   );
