@@ -1,5 +1,5 @@
 # CORERING_STATUS.md
-_최종 업데이트: 2026-11-10_
+_최종 업데이트: 2026-12-01_
 
 ## 완료된 기능
 
@@ -53,9 +53,19 @@ _최종 업데이트: 2026-11-10_
 - [x] API 8개로 통합
 - [x] messages 테이블 통합
 
+### A+B 사용 이벤트 (2026-12-01)
+- [x] **T0** `usage_events` 테이블 + `recordUsageEvent` (fail-soft, 3 types only, no slot_id)
+  - migration: `supabase/migrations/20261201_usage_events.sql` — **production 적용 필요**
+  - helper: `brain-engine/connectors/usageEvents.js`
+- [x] **T1** `vocabulary_saved` on `saveWord` success (does not block vocabulary insert)
+- [ ] T2 `vocabulary_meaning_updated`
+- [ ] T3–T5 `translation_revised` (separate from learn)
+- [ ] T6 observability counts
+
 ## 미완성/개선 필요
 
 ### 지금 바로 (사람 + Supabase 필요)
+- [ ] **usage_events migration production 적용** — `20261201_usage_events.sql`
 - [ ] **tb_trans_logs legacy [Mock] 행 삭제** — `scripts/cleanup-mock-trans-logs.sql`
   1. Supabase SQL Editor에서 SELECT 미리보기
   2. count 확인 후 DELETE 주석 해제 실행
@@ -82,6 +92,7 @@ messages.relations → parent_id로 댓글 연결 가능
 tp_translations    → 방언 사전 공유
 audio_contributions → 원어민 발음 DB 공유
 tb_trans_logs      → 번역 이력 공유
+usage_events       → A+B 사용 경험 (vocabulary_saved 등)
 
 ## 실사용 현황
 번역로그: 1200+ 건
@@ -103,3 +114,9 @@ tb_trans_logs      → 번역 이력 공유
 - WordModal center overlay (not right rail)
 - CorePhrase list speak button inline with word
 - ShareRoomModal: kakaoNotice CSS + stronger in-app browser hint; share URL uses current origin
+
+## 2026-12-01 — usage_events T0/T1
+
+- Design baseline A+B confirmed; T0 store + T1 vocabulary_saved wired.
+- Apply `supabase/migrations/20261201_usage_events.sql` on production before expecting rows.
+- Event insert failures must not break saveWord.

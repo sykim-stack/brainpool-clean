@@ -12,6 +12,8 @@
 //   - 연결 키 = tb_trans_log_id (공식)
 //   - getWordData가 tb_trans_logs.id → tp_phrases 조회
 
+import { recordUsageEvent } from '../connectors/usageEvents.js';
+
 export class RingLexiconLayer {
   async handle(ctx) {
     const action = ctx.payload?.action || ctx.action;
@@ -297,6 +299,27 @@ export class RingLexiconLayer {
       .select()
       .single();
     if (error) return { ...ctx, _error: { code: 'DB_INSERT_ERROR', message: error.message } };
+
+    // T1: vocabulary_saved — fail-soft, never blocks saveWord success
+    try {
+      await recordUsageEvent({
+        event_type: 'vocabulary_saved',
+        actor_ref: `user:${user_id}`,
+        surface: word,
+        experience_id: trans_id || null,
+        source_ref: data?.id ? `user_vocabulary:${data.id}` : null,
+        payload: {
+          meaning_surface: meaning_kr ?? null,
+          session_ref: source_session_id ?? null,
+          ...(meaning_kr && !ctx.payload?.from_dictionary
+            ? {} // keep payload minimal; optional reason left to callers later
+            : {}),
+        },
+      });
+    } catch (e) {
+      console.warn('[saveWord] usage event skipped:', e?.message || e);
+    }
+
     return { ...ctx, result: data };
   }
 
