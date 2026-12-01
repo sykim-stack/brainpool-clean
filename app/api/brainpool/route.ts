@@ -1,4 +1,4 @@
-﻿import type { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 import { route } from '@/brain-engine/hajun/router.js';
 import { createCtx } from '@/brain-engine/contracts/ctx.js';
 import { postFactToCoreHub } from '@/lib/corehub';
@@ -14,6 +14,13 @@ export async function POST(request: NextRequest) {
     targetLang?: string;
     context_category?: string;
     payload?: { text?: string };
+    original?: string;
+    surface_before?: string;
+    surface_after?: string;
+    sourceLang?: string;
+    experience_id?: string;
+    log_id?: string;
+    message_id?: string;
   };
 
   try {
@@ -27,6 +34,76 @@ export async function POST(request: NextRequest) {
   }
 
   const action = body.action || 'translate';
+
+  // ── action: translation_revised (T3) ───────────────────────
+  // Contract: keep source_text; record surface_before/after; do NOT re-translate
+  if (action === 'translation_revised') {
+    const device_id =
+      body.device_id ||
+      request.headers.get('x-device-id') ||
+      `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+
+    const source_text = String(
+      body.original || (body as any).source_text || body.sourceText || ''
+    ).trim();
+    const surface_before = String(
+      body.surface_before || (body as any).translated_before || ''
+    ).trim();
+    const surface_after = String(
+      body.surface_after || (body as any).translated || (body as any).translated_after || ''
+    ).trim();
+
+    if (!source_text || !surface_before || !surface_after) {
+      return new Response(
+        JSON.stringify({
+          payload: null,
+          _error: 'source_text, surface_before, surface_after required',
+          traceId,
+        }),
+        { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } }
+      );
+    }
+
+    if (surface_before === surface_after) {
+      return new Response(
+        JSON.stringify({ payload: { recorded: false, reason: 'unchanged' }, _error: null, traceId }),
+        { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }
+      );
+    }
+
+    try {
+      const { recordUsageEvent } = await import('@/brain-engine/connectors/usageEvents.js');
+      const result = await recordUsageEvent({
+        event_type: 'translation_revised',
+        actor_ref: `device:${device_id}`,
+        surface: surface_after,
+        language: body.targetLang || null,
+        experience_id: body.experience_id || body.log_id || null,
+        source_ref: body.message_id ? `message:${body.message_id}` : null,
+        payload: {
+          source_text,
+          surface_before,
+          surface_after,
+          sourceLang: body.sourceLang || null,
+          targetLang: body.targetLang || null,
+        },
+      });
+      return new Response(
+        JSON.stringify({
+          payload: { recorded: !!result?.ok, event_id: result?.ok ? (result as any).id : null },
+          _error: null,
+          traceId,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }
+      );
+    } catch (e: any) {
+      console.warn('[brainpool] translation_revised event failed:', e?.message || e);
+      return new Response(
+        JSON.stringify({ payload: { recorded: false }, _error: null, traceId }),
+        { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }
+      );
+    }
+  }
 
   // ── action: learn ──────────────────────────────────────────
   if (action === 'learn') {
@@ -48,7 +125,7 @@ export async function POST(request: NextRequest) {
       payload: {
         sourceText: text,
         targetLang: body.targetLang || 'vi',
-        context_category: body.context_category || 'daily',
+        context_category: (body as any).context_category || 'daily',
       },
       traceId,
       _error: null,
@@ -102,9 +179,6 @@ export async function POST(request: NextRequest) {
     const sourceLang = p.sourceLang || null;
     const targetLang = sourceLang === 'ko' ? 'vi' : 'ko';
 
-    // ── CoreHub: language.translated Fact 전달 (fire-and-forget) ──
-    // 번역 결과를 CoreHub에 전달 → cross.language.relationship 패턴 매칭용
-    // 번역 흐름에 영향을 주지 않는다 (side-effect only)
     const deviceId =
       body.device_id ||
       request.headers.get('x-device-id') ||
@@ -123,9 +197,6 @@ export async function POST(request: NextRequest) {
       });
     });
 
-    // ── 번역 결과 즉시 반환 ──────────────────────────────────
-    // Gemini 분석(emotion, dialect)은 응답 후 백그라운드에서 실행
-    // → 채팅창에 번역 결과가 바로 보이고, 분석값은 나중에 DB에 저장됨
     const responsePayload = {
       id: crypto.randomUUID(),
       type: 'post',
@@ -136,7 +207,6 @@ export async function POST(request: NextRequest) {
       sourceLang,
       targetLang,
       translationSource: p.translationSource || 'unknown',
-      // 분석값은 백그라운드 완료 전엔 null — 카드 클릭 시 캐시에서 읽어옴
       emotionScore: null,
       emotion: null,
       riskScore: 0,
@@ -147,9 +217,6 @@ export async function POST(request: NextRequest) {
       culturalNote: null,
     };
 
-    // ── 백그라운드 분석 (fire-and-forget) ───────────────────
-    // waitUntil 없이도 Vercel 서버리스에서 응답 후 짧게 살아있는 동안 실행됨
-    // 실패해도 번역 결과에 영향 없음
     Promise.resolve().then(async () => {
       try {
         let analysisCtx = { ...ctx };
@@ -167,7 +234,6 @@ export async function POST(request: NextRequest) {
           `dialect=${ap?.detectedDialect} logId=${logId}`
         );
 
-        // ── Language Knowledge: 어휘/구문 자동 추출 저장 (새 AI 호출 없음) ──
         try {
           const { saveVocabulary, savePhrase } = await import('@/brain-engine/connectors/storage.js');
           await saveVocabulary({ payload: { keywords: ap?.keywords, sourceLang, source: 'translator' } });
@@ -187,7 +253,6 @@ export async function POST(request: NextRequest) {
           console.warn('[brainpool] Language Knowledge 저장 실패 (무시):', e.message);
         }
 
-        // tb_trans_logs에 분석 결과 UPDATE
         if (logId) {
           const { getStorage } = await import('@/brain-engine/connectors/storage.js');
           const db = await getStorage();
