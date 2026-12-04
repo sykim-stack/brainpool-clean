@@ -720,17 +720,20 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
           </>
         )}
 
-        <details
+        <div
+          aria-label="서비스 소개"
           style={{
-            margin: '24px auto 8px',
-            padding: '0 20px',
-            maxWidth: 720,
-            color: 'var(--color-text, #999)',
-            fontSize: 12,
-            lineHeight: 1.6,
+            position: 'absolute',
+            width: 1,
+            height: 1,
+            padding: 0,
+            margin: -1,
+            overflow: 'hidden',
+            clip: 'rect(0, 0, 0, 0)',
+            whiteSpace: 'nowrap',
+            border: 0,
           }}
         >
-          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>서비스 소개 · 이용 안내</summary>
           <h2 style={{ fontSize: 14, margin: '12px 0 8px' }}>한국어 베트남어 번역기 — CoreRing</h2>
           <p style={{ margin: '0 0 12px' }}>
             CoreRing(코어링)은 한국어와 베트남어를 양방향으로 번역하는 <b>무료 번역기</b>입니다.
@@ -760,7 +763,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
             <br />
             한국어 베트남어 번역, 베트남어 인사 표현 확인, 채팅 대화 번역이 필요할 때 언제든 무료로 이용하세요.
           </p>
-        </details>
+        </div>
       </div>
 
       {activeTab === 'ring' && (
