@@ -2,18 +2,26 @@
 
 .wrapperMine {
   align-self: flex-start;
-  margin-right: var(--bubble-offset);
+  max-width: var(--bubble-max-width);
+  width: fit-content;
+  margin-right: auto;
   margin-left: 0;
+  box-sizing: border-box;
 }
 
 .wrapperOther {
   align-self: flex-end;
-  margin-left: var(--bubble-offset);
+  max-width: var(--bubble-max-width);
+  width: fit-content;
+  margin-left: auto;
   margin-right: 0;
+  box-sizing: border-box;
 }
 
 .bubble {
-  max-width: var(--bubble-max-width);
+  max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
   margin-bottom: var(--space-2);

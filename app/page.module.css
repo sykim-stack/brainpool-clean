@@ -224,3 +224,63 @@
   color: var(--color-text);
   border-color: var(--color-accent);
 }
+
+/* page.tsx uses styles.tabs (not tabBar) */
+.tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+/* ── 양방향 대화 감지 배너 ── */
+.roomBanner {
+  width: 100%;
+  align-self: stretch;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  margin: 0 0 var(--space-2);
+  background: rgba(212, 175, 55, 0.08);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  border-radius: var(--radius-md);
+  color: var(--color-text-sub);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+
+.roomBanner button {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(212, 175, 55, 0.4);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-xs);
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+
+.roomBanner button:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+/* ── 메시지 리스트
+   ChatBubble align-self(wrapperMine/Other) 동작 위해 full-width flex column */
+.messages {
+  width: 100%;
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  align-self: stretch;
+  margin-inline: 0;
+  padding-inline: 0;
+}
