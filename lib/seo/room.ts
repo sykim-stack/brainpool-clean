@@ -24,8 +24,12 @@ export async function getRoomMetadata(roomId: string): Promise<Metadata> {
     // ★ SEO SOURCE RULE: public이 아니면 즉시 noindex
     if (!room || !room.is_public) return noindexMetadata;
 
-    const title = room.room_name ? `${room.room_name} - CoreRing` : 'CoreRing 채팅방';
-    const description = `${room.room_name ?? '채팅방'} — 한국어-베트남어 번역 채팅방`;
+    const title = room.room_name
+          ? `${room.room_name} - 한국어 베트남어 번역 채팅방`
+          : 'CoreRing — 한국어 베트남어 번역 채팅방';
+        const description = room.room_name
+          ? `${room.room_name}에서 한국어와 베트남어로 대화하세요. 사투리까지 번역되는 무료 채팅 번역기 CoreRing.`
+          : '한국어와 베트남어로 대화하는 무료 채팅 번역기. 사투리·방언 번역을 지원하는 CoreRing 채팅방입니다.';
     const canonicalUrl = `${BASE_URL}/rooms/${roomId}`;
 
     return {
