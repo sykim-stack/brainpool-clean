@@ -165,6 +165,45 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
   });
   const [showDaily, setShowDaily] = useState(true);
   const [showRoomBanner, setShowRoomBanner] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+
+  // ── 빌드 버전 불일치 감지 ──
+  // 구번들(오래 열린 탭)이 새 API 계약을 조용히 실패하는 사고(채팅 전송 불가) 방지.
+  // 강제 리로드하지 않는다 — 사용자 작업(작성 중 입력) 보호.
+  useEffect(() => {
+    const KEY = 'corering_build_id';
+    const check = async () => {
+      try {
+        const res = await fetch('/api/version', { cache: 'no-store' });
+        if (!res.ok) return;
+        const j = await res.json().catch(() => null);
+        const buildId: string | undefined = j?.buildId;
+        if (!buildId) return;
+        const known = window.localStorage.getItem(KEY);
+        if (!known) {
+          window.localStorage.setItem(KEY, buildId);
+          return;
+        }
+        if (known !== buildId) setUpdateAvailable(true);
+      } catch {
+        /* 오프라인/순간 네트워크 오류는 조용히 — 전송 오류 배너와 무관 */
+      }
+    };
+    check();
+    const t = window.setInterval(check, 5 * 60 * 1000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const applyUpdate = () => {
+    fetch('/api/version', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.buildId) window.localStorage.setItem('corering_build_id', j.buildId);
+      })
+      .catch(() => {})
+      .finally(() => window.location.reload());
+  };
   const [shareRoomCode, setShareRoomCode] = useState<string | null>(null);
   const [shareRoomId, setShareRoomId] = useState<string | null>(null);
   const [langHistory, setLangHistory] = useState<string[]>([]);
@@ -359,39 +398,76 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
   }, [messages.length, firstLanguage]);
 
   const sendMessageToRoom = async (roomId: string, text: string) => {
-    const res = await fetch('/api/chat', {
-      method: 'POST',
-      headers: authHeaders(deviceId, {
-        'Content-Type': 'application/json; charset=utf-8',
-      }),
-      body: JSON.stringify({
-        action: 'send',
-        roomId,
-        userId: deviceId,
-        original: text,
-        analyze: true,
-      }),
-    }).catch(() => null);
-    const data = res ? await res.json().catch(() => null) : null;
-    if (data?._error === 'ROOM_DELETED') {
-      alert('이 방은 삭제되었습니다.');
-      handleExitRoom();
-    }
-  };
+      setSendError(null);
+      let res: Response | null = null;
+      try {
+        res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: authHeaders(deviceId, {
+            'Content-Type': 'application/json; charset=utf-8',
+          }),
+          body: JSON.stringify({
+            action: 'send',
+            roomId,
+            userId: deviceId,
+            original: text,
+            analyze: true,
+          }),
+        });
+      } catch {
+        setSendError('네트워크 오류로 메시지를 보내지 못했어요. 연결을 확인하고 다시 시도해 주세요.');
+        return;
+      }
+      const data = res.ok ? await res.json().catch(() => null) : null;
+      if (!res.ok || data?._error) {
+        // _error는 문자열일 수도, {code,message} 객체일 수도 있다 (서버 계약)
+        const errRaw: any = data?._error;
+        const code =
+          typeof errRaw === 'string' ? errRaw : (errRaw?.code ?? `HTTP ${res.status}`);
+        if (code === 'ROOM_DELETED') {
+          alert('이 방은 삭제되었습니다.');
+          handleExitRoom();
+          return;
+        }
+        if (res.status === 401 || res.status === 403) {
+          setSendError(`인증에 문제가 생겼어요 (${code}). 페이지를 새로고침한 뒤 다시 시도해 주세요.`);
+        } else if (res.status === 404) {
+          setSendError(`방을 찾을 수 없어요 (${code}). 홈으로 이동한 뒤 다시 시도해 주세요.`);
+        } else if (res.status >= 500) {
+          setSendError(`서버가 잠시 아파요 (${code}). 잠시 후 다시 시도해 주세요.`);
+        } else {
+          setSendError(`메시지 전송에 실패했어요 (${code}).`);
+        }
+        return;
+      }
+    };
 
   const handleSend = useCallback(
     async (text: string) => {
       setIsLoading(true);
+      setSendError(null);
       if (!currentRoomId) {
         try {
-          const res = await fetch('/api/brainpool', {
-            method: 'POST',
-            headers: authHeaders(deviceId, {
-              'Content-Type': 'application/json; charset=utf-8',
-            }),
-            body: JSON.stringify({ text, device_id: deviceId }),
-          }).catch(() => null);
-          const data = res ? await res.json().catch(() => null) : null;
+          let res: Response | null = null;
+          try {
+            res = await fetch('/api/brainpool', {
+              method: 'POST',
+              headers: authHeaders(deviceId, {
+                'Content-Type': 'application/json; charset=utf-8',
+              }),
+              body: JSON.stringify({ text, device_id: deviceId }),
+            });
+          } catch {
+            setSendError('네트워크 오류로 번역을 요청하지 못했어요. 연결을 확인하고 다시 시도해 주세요.');
+            setIsLoading(false);
+            return;
+          }
+          const data = res.ok ? await res.json().catch(() => null) : null;
+          if (!res.ok || !data?.payload) {
+            setSendError(`번역 요청이 실패했어요 (HTTP ${res.status}). 잠시 후 다시 시도해 주세요.`);
+            setIsLoading(false);
+            return;
+          }
           if (data?.payload) {
             const p = data.payload;
             const srcLang = p.sourceLang || null;
@@ -419,7 +495,10 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
             });
             window.setTimeout(() => refreshOpportunities(readOwnerKey() || deviceId), 1800);
           }
-        } catch {}
+        } catch (e: any) {
+          setSendError('번역 요청 중 오류가 발생했어요. 잠시 후 다시 시도해 주세요.');
+          console.warn('[brainpool send]', e?.message || e);
+        }
         setIsLoading(false);
         return;
       }
@@ -427,7 +506,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
       window.setTimeout(() => refreshOpportunities(readOwnerKey() || deviceId), 1800);
       setIsLoading(false);
     },
-    [currentRoomId, deviceId, refreshOpportunities]
+    [currentRoomId, deviceId, refreshOpportunities],
   );
 
   const handleJoinByCode = useCallback(async (inviteCode: string) => {
@@ -767,7 +846,20 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
       </div>
 
       {activeTab === 'ring' && (
-        <ChatInput onSend={handleSend} onTypingChange={setIsTyping} />
+        <>
+          {sendError && (
+            <div className={styles.sendError} role="alert">
+              {sendError}
+            </div>
+          )}
+          {updateAvailable && (
+            <div className={styles.updateBanner} role="status">
+              <span>새 버전이 준비됐어요. 작성 중인 글은 자동 저장되지 않으니, 전송이 끝난 뒤 새로고침해 주세요.</span>
+              <button type="button" onClick={applyUpdate}>새로고침</button>
+            </div>
+          )}
+          <ChatInput onSend={handleSend} onTypingChange={setIsTyping} />
+        </>
       )}
 
       <WordPreviewSheet
