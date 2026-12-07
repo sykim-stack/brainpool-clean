@@ -117,6 +117,7 @@ export async function POST(request: NextRequest) {
 
               const ap = analysisCtx.payload;
               console.log(`[chat/send] 분석 완료 traceId=${traceId} emotion=${ap?.emotion} risk=${ap?.riskScore}`);
+              translationMeta.riskScore = ap?.riskScore ?? 0;
 
               try {
                 const { saveVocabulary, savePhrase } = await import('@/brain-engine/connectors/storage.js');
