@@ -141,8 +141,8 @@ const fetchDailyWord = async (): Promise<DailyWord & { _error?: string }> => {
   };
 };
 
-export default function Home({ initialRoomId }: { initialRoomId?: string } = {}) {
-  const [messages, setMessages] = useState<Message[]>([]);
+export default function Home({ initialRoomId, initialMessages = [] }: { initialRoomId?: string; initialMessages?: any[] } = {}) {
+  const [messages, setMessages] = useState<Message[]>(initialMessages);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [currentRoomId, setCurrentRoomId] = useState<string | null>(null);
   const [currentRoomCode, setCurrentRoomCode] = useState('------');

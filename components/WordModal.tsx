@@ -404,7 +404,7 @@ export default function WordModal({ data, onClose, userId }: WordModalProps) {
           )}
         </Section>
 
-        {riskScore !== undefined && riskScore > 0 && (
+        {riskScore !== null && riskScore !== undefined && (
           <Section title="⚠ 위험 분석">
             <div className={styles.riskRow}>
               <div className={styles.riskTrack}>
