@@ -799,9 +799,6 @@ export default function Home({ initialRoomId, initialMessages = [] }: { initialR
           </>
         )}
 
-      </div>
-
-      <div style={{ display: 'none' }}>
         <div
           aria-label="서비스 소개"
           style={{
