@@ -850,14 +850,12 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
                     lineHeight: 1.7,
                   }}
                 >
-                  <div style={{ display: 'none' }}>
-                    <h2 style={{ fontSize: 18, margin: '0 0 12px' }}>한국어 베트남어 번역기 — CoreRing</h2>
-                    <p style={{ margin: '0 0 12px' }}>
-                      CoreRing(코어링)은 한국어와 베트남어를 양방향으로 번역하는 <b>무료 번역기</b>입니다.
-                      표준어는 물론 <b>사투리·방언 번역</b>까지 지원하고, 채팅방에서 나누는 대화는 자동으로
-                      상대 언어로 번역돼요. 회원가입 없이 누구나 사용할 수 있어요.
-                    </p>
-                  </div>
+                  <h2 style={{ fontSize: 18, margin: '0 0 12px' }}>한국어 베트남어 번역기 — CoreRing</h2>
+                  <p style={{ margin: '0 0 12px' }}>
+                    CoreRing(코어링)은 한국어와 베트남어를 양방향으로 번역하는 <b>무료 번역기</b>입니다.
+                    표준어는 물론 <b>사투리·방언 번역</b>까지 지원하고, 채팅방에서 나누는 대화는 자동으로
+                    상대 언어로 번역돼요. 회원가입 없이 누구나 사용할 수 있어요.
+                  </p>
                   <h3 style={{ fontSize: 15, margin: '20px 0 8px' }}>이렇게 사용하세요</h3>
                   <ul style={{ margin: 0, paddingLeft: 18 }}>
                     <li>한국어로 쓰면 베트남어로, 베트남어로 쓰면 한국어로 즉시 번역</li>
