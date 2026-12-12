@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
-import { getAppJsonLd } from '@/lib/seo/shared';
+import { getAppJsonLd, getFaqJsonLd } from '@/lib/seo/shared';
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -10,19 +10,45 @@ export const viewport: Viewport = {
   themeColor: '#0a0a0a',
 };
 
+const TITLE = '베트남어 번역기 CoreRing — 한국어 베트남어 무료 번역·사투리 지원';
+const DESCRIPTION =
+  '한국어를 베트남어로, 베트남어를 한국어로 즉시 번역하는 무료 번역기. 베트남 사투리·방언과 인사말 표현까지 반영하고, 채팅방 자동 번역과 KIIP 연습을 지원해요. 회원가입 없이 바로 사용하세요.';
+
 export const metadata: Metadata = {
   manifest: '/manifest.json',
   metadataBase: new URL('https://corering.vercel.app'),
-  title: 'CoreRing 코어링 — 한국어 베트남어 번역기',
-  description:
-    '한국어 ↔ 베트남어 양방향 번역기. 사투리·방언까지 지원하고, 채팅방에서 대화를 자동 번역해요. 회원가입 없이 무료로 사용하세요.',
-  alternates: { canonical: '/' },
+  title: TITLE,
+  description: DESCRIPTION,
+  keywords: [
+    '베트남어 번역기',
+    '한국어 베트남어 번역',
+    '베트남어 번역',
+    '무료 번역기',
+    '베트남 사투리 번역',
+    '베트남어 인사말',
+    '채팅 번역',
+    'KIIP',
+    'CoreRing',
+    '코어링',
+  ],
+  alternates: { canonical: 'https://corering.vercel.app' },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true },
+  },
   openGraph: {
-    title: 'CoreRing — 한국어 베트남어 번역기 (사투리 지원)',
-    description:
-      '한국어와 베트남어를 자연스럽게 양방향 번역하고, 방언·사투리까지 반영해요. 무료 번역기와 채팅방 자동 번역을 사용해 보세요.',
+    title: TITLE,
+    description: DESCRIPTION,
     url: 'https://corering.vercel.app',
+    siteName: 'CoreRing',
+    locale: 'ko_KR',
     type: 'website',
+  },
+  twitter: {
+    card: 'summary',
+    title: TITLE,
+    description: DESCRIPTION,
   },
   appleWebApp: {
     capable: true,
@@ -38,6 +64,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(getAppJsonLd()) }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(getFaqJsonLd()) }}
         />
         <script
           dangerouslySetInnerHTML={{

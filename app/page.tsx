@@ -14,6 +14,7 @@ import KiipPractice from '@/components/KiipPractice';
 import ShareRoomModal from '@/components/ShareRoomModal';
 import { speakNow } from '@/lib/tts';
 import styles from './page.module.css';
+import { FAQ_ITEMS } from '@/lib/seo/shared';
 
 interface Message {
   messageId: string;
@@ -720,7 +721,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
           </>
         )}
 
-        <div
+        <section
           aria-label="서비스 소개"
           style={{
             position: 'absolute',
@@ -734,36 +735,31 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
             border: 0,
           }}
         >
-          <h2 style={{ fontSize: 14, margin: '12px 0 8px' }}>한국어 베트남어 번역기 — CoreRing</h2>
-          <p style={{ margin: '0 0 12px' }}>
-            CoreRing(코어링)은 한국어와 베트남어를 양방향으로 번역하는 <b>무료 번역기</b>입니다.
-            표준어는 물론 <b>사투리·방언 번역</b>까지 지원하고, 채팅방에서 나누는 대화는 자동으로
-            상대 언어로 번역돼요. 회원가입 없이 누구나 사용할 수 있어요.
+          <h1>베트남어 번역기 CoreRing — 한국어 베트남어 무료 번역</h1>
+          <p>
+            CoreRing(코어링)은 한국어와 베트남어를 양방향으로 번역하는 <b>무료 베트남어 번역기</b>입니다.
+            한국어를 베트남어로, 베트남어를 한국어로 즉시 번역하고, 표준어뿐 아니라
+            <b>베트남 사투리·방언 번역</b>과 한국어 사투리 표현까지 반영해 의미를 함께 알려줍니다.
+            회원가입 없이 누구나 바로 사용할 수 있습니다.
           </p>
-          <h3 style={{ fontSize: 13, margin: '16px 0 6px' }}>이렇게 사용하세요</h3>
-          <ul style={{ margin: 0, paddingLeft: 18 }}>
+          <h2>한국어 베트남어 번역, 이렇게 사용하세요</h2>
+          <ul>
             <li>한국어로 쓰면 베트남어로, 베트남어로 쓰면 한국어로 즉시 번역</li>
-            <li>사투리·방언 표현까지 함께 번역 (예: 남부에서는 chào 만으로도 자연스러운 인사)</li>
-            <li>채팅방을 만들면 대화가 자동 번역되어 친구와 공유</li>
-            <li>자주 쓰는 인사·표현을 CorePhrase로 저장해서 학습</li>
+            <li>베트남어 인사말과 일상 표현을 자연스러운 현지 표현으로 번역 (예: 남부에서는 chào 만으로도 자연스러운 인사)</li>
+            <li>사투리·방언 표현까지 함께 번역해 지역별 뉘앙스 차이 확인</li>
+            <li>채팅방을 만들면 한국어·베트남어 대화가 자동 번역되어 친구, 가족과 공유</li>
+            <li>자주 쓰는 베트남어 인사·표현을 CorePhrase로 저장해서 학습</li>
+            <li>사회통합프로그램 KIIP 연습으로 한국어 학습까지 함께</li>
           </ul>
-          <h3 style={{ fontSize: 13, margin: '16px 0 6px' }}>자주 묻는 질문</h3>
-          <p style={{ margin: '0 0 6px' }}>
-            <b>Q. 회원가입이 필요한가요?</b>
-            <br />
-            필요 없어요. 접속하면 바로 번역기를 사용할 수 있어요.
-          </p>
-          <p style={{ margin: '0 0 6px' }}>
-            <b>Q. 사투리도 번역되나요?</b>
-            <br />
-            네. 한국어 사투리와 베트남어 지역 표현을 구분해서 번역하고 의미를 함께 알려드려요.
-          </p>
-          <p style={{ margin: 0 }}>
-            <b>Q. 언제 사용하면 좋나요?</b>
-            <br />
-            한국어 베트남어 번역, 베트남어 인사 표현 확인, 채팅 대화 번역이 필요할 때 언제든 무료로 이용하세요.
-          </p>
-        </div>
+          <h2>자주 묻는 질문</h2>
+          {FAQ_ITEMS.map((item) => (
+            <p key={item.question}>
+              <b>Q. {item.question}</b>
+              <br />
+              {item.answer}
+            </p>
+          ))}
+        </section>
       </div>
 
       {activeTab === 'ring' && (
@@ -838,51 +834,6 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
                     </button>
                   </div>
                 )}
-
-                <section
-                  aria-label="서비스 소개"
-                  style={{
-                    position: 'absolute',
-                    width: 1,
-                    height: 1,
-                    padding: 0,
-                    margin: -1,
-                    overflow: 'hidden',
-                    clip: 'rect(0, 0, 0, 0)',
-                    whiteSpace: 'nowrap',
-                    border: 0,
-                  }}
-                >
-                  <h2 style={{ fontSize: 18, margin: '0 0 12px' }}>한국어 베트남어 번역기 — CoreRing</h2>
-                  <p style={{ margin: '0 0 12px' }}>
-                    CoreRing(코어링)은 한국어와 베트남어를 양방향으로 번역하는 <b>무료 번역기</b>입니다.
-                    표준어는 물론 <b>사투리·방언 번역</b>까지 지원하고, 채팅방에서 나누는 대화는 자동으로
-                    상대 언어로 번역돼요. 회원가입 없이 누구나 사용할 수 있어요.
-                  </p>
-                  <h3 style={{ fontSize: 15, margin: '20px 0 8px' }}>이렇게 사용하세요</h3>
-                  <ul style={{ margin: 0, paddingLeft: 18 }}>
-                    <li>한국어로 쓰면 베트남어로, 베트남어로 쓰면 한국어로 즉시 번역</li>
-                    <li>사투리·방언 표현까지 함께 번역 (예: 남부에서는 chào 만으로도 자연스러운 인사)</li>
-                    <li>채팅방을 만들면 대화가 자동 번역되어 친구와 공유</li>
-                    <li>자주 쓰는 인사·표현을 CorePhrase로 저장해서 학습</li>
-                  </ul>
-                  <h3 style={{ fontSize: 15, margin: '20px 0 8px' }}>자주 묻는 질문</h3>
-                  <p style={{ margin: '0 0 8px' }}>
-                    <b>Q. 회원가입이 필요한가요?</b>
-                    <br />
-                    필요 없어요. 접속하면 바로 번역기를 사용할 수 있어요.
-                  </p>
-                  <p style={{ margin: '0 0 8px' }}>
-                    <b>Q. 사투리도 번역되나요?</b>
-                    <br />
-                    네. 한국어 사투리와 베트남어 지역 표현을 구분해서 번역하고 의미를 함께 알려드려요.
-                  </p>
-                  <p style={{ margin: 0 }}>
-                    <b>Q. 언제 사용하면 좋나요?</b>
-                    <br />
-                    한국어 베트남어 번역, 베트남어 인사 표현 확인, 채팅 대화 번역이 필요할 때 언제든 무료로 이용하세요.
-                  </p>
-                </section>
               </div>
             );
           }
