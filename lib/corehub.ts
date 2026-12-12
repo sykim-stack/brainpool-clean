@@ -38,7 +38,12 @@ export async function postFactToCoreHub(
   try {
     const response = await fetch(`${COREHUB_API_URL}/api/corehub/facts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(process.env.COREHUB_FACTS_SECRET
+          ? { 'x-corehub-secret': process.env.COREHUB_FACTS_SECRET }
+          : {}),
+      },
       body: JSON.stringify(fact),
       signal: AbortSignal.timeout(10000),
     });
