@@ -842,12 +842,15 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
                 <section
                   aria-label="서비스 소개"
                   style={{
-                    maxWidth: 720,
-                    margin: '48px auto 24px',
-                    padding: '0 20px',
-                    color: 'var(--color-text, #eee)',
-                    fontSize: 14,
-                    lineHeight: 1.7,
+                    position: 'absolute',
+                    width: 1,
+                    height: 1,
+                    padding: 0,
+                    margin: -1,
+                    overflow: 'hidden',
+                    clip: 'rect(0, 0, 0, 0)',
+                    whiteSpace: 'nowrap',
+                    border: 0,
                   }}
                 >
                   <h2 style={{ fontSize: 18, margin: '0 0 12px' }}>한국어 베트남어 번역기 — CoreRing</h2>
