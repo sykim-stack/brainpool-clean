@@ -12,6 +12,7 @@ import WordPreviewSheet from '@/components/WordPreviewSheet';
 import CorePhrase from '@/components/CorePhrase';
 import KiipPractice from '@/components/KiipPractice';
 import ShareRoomModal from '@/components/ShareRoomModal';
+import AppHandoffButtons from '@/components/AppHandoffButtons';
 import { speakNow } from '@/lib/tts';
 import styles from './page.module.css';
 import { FAQ_ITEMS } from '@/lib/seo/shared';
@@ -658,6 +659,8 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
           KIIP 연습
         </button>
       </div>
+
+      <AppHandoffButtons />
 
       <div className={styles.main} ref={chatRef}>
         {activeTab === 'phrase' ? (
