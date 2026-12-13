@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { route } from '@/brain-engine/hajun/router.js';
 import { createCtx } from '@/brain-engine/contracts/ctx.js';
 import { postFactToCoreHub } from '@/lib/corehub';
+import { getPrincipal } from '@/lib/security/principal';
 
 export async function POST(request: NextRequest) {
   const traceId = crypto.randomUUID();
@@ -183,16 +184,24 @@ export async function POST(request: NextRequest) {
       body.device_id ||
       request.headers.get('x-device-id') ||
       `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    // owner: 사람 단위 Platform Identity (SHARED-OWNER-001).
+    // 채팅 경로와 같은 방식으로 x-owner-key 헤더에서 해석한다.
+    // ownerKey가 없으면 deviceId로 폴백하지 않는다 — 같은 사람 Fact가
+    // owner/device로 갈리는 것을 막기 위함. 빈 owner_key는
+    // lib/corehub.ts 규칙대로 Fact 전송이 스킵되고 번역은 그대로 동작한다.
+    const principalResult = getPrincipal(request);
+    const ownerKey = principalResult.principal?.ownerKey || '';
     Promise.resolve().then(async () => {
       await postFactToCoreHub({
         source: 'CoreRing',
         fact_type: 'language.translated',
-        owner_key: deviceId,
+        owner_key: ownerKey,
         payload: {
           source_text: p.text,
           standard_vi: p.translatedText || p.text,
           direction: sourceLang === 'ko' ? 'KO_VI' : 'VI_KO',
           trace_id: traceId,
+          device_id: deviceId,
         },
       });
     });
