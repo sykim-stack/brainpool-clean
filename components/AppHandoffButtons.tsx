@@ -29,15 +29,24 @@ const TARGETS: { target: Target; label: string; icon: string; baseUrl: string }[
 
 export default function AppHandoffButtons() {
   const [hasSession, setHasSession] = useState(false);
+  // HajunAI는 일반 공개 전이라 서버 허용 목록에 있는 소유자에게만 보인다.
+  const [hajunaiVisible, setHajunaiVisible] = useState(false);
   const [busy, setBusy] = useState<Target | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/auth/handoffs/corenull', { cache: 'no-store', credentials: 'include' })
+    fetch('/api/auth/handoffs/corenull', {
+      cache: 'no-store',
+      credentials: 'include',
+      headers: { 'x-owner-key': localStorage.getItem('corenull_owner_key') || '' },
+    })
       .then((res) => res.json().catch(() => null))
       .then((result) => {
-        if (!cancelled) setHasSession(result?.data?.authenticated === true);
+        if (!cancelled) {
+          setHasSession(result?.data?.authenticated === true);
+          setHajunaiVisible(result?.data?.hajunaiVisible === true);
+        }
       })
       .catch(() => {
         if (!cancelled) setHasSession(false);
@@ -58,6 +67,7 @@ export default function AppHandoffButtons() {
         method: 'POST',
         cache: 'no-store',
         credentials: 'include',
+        headers: { 'x-owner-key': localStorage.getItem('corenull_owner_key') || '' },
       });
       const result = await response.json().catch(() => null);
       const ticket = result?.data?.ticket;
@@ -65,7 +75,7 @@ export default function AppHandoffButtons() {
       if (!response.ok || typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) {
         throw new Error(
           (result?._error === 'auth_required' || result?._error === 'invalid_bearer')
-            ? '공유 인증 세션이 만료됐어요. CoreNull이나 HajunAI에서 로그인한 뒤 CoreRing으로 한 번 연결해 주세요.'
+            ? '공유 인증 세션이 만료됐어요. 다른 앱에서 로그인한 뒤 CoreRing으로 한 번 연결해 주세요.'
             : '인증 전달에 실패했어요. 잠시 후 다시 시도해 주세요.',
         );
       }
@@ -88,7 +98,7 @@ export default function AppHandoffButtons() {
         <span style={{ fontSize: 12, color: 'var(--color-text-muted, #888)', whiteSpace: 'nowrap' }}>
           🔗 다른 앱으로 연결
         </span>
-        {TARGETS.map(({ target, label, icon, baseUrl }) => (
+        {TARGETS.filter((t) => t.target !== 'hajunai' || hajunaiVisible).map(({ target, label, icon, baseUrl }) => (
           <button
             key={target}
             type="button"
