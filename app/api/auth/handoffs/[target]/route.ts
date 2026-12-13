@@ -38,11 +38,29 @@ function tokenFromRequest(request: Request): string {
   }
 }
 
+// HajunAI는 아직 일반 공개 대상이 아니다. env HAJUNAI_OWNER_KEYS(쉼표 구분
+// owner_key 허용 목록)에 있는 소유자에게만 발급을 허용한다. 미설정이면
+// 누구에게도 발급하지 않는다(fail-closed).
+function hajunaiVisible(request: Request): boolean {
+  const ownerKey = (request.headers.get('x-owner-key') || '').trim();
+  if (!ownerKey) return false;
+  return (process.env.HAJUNAI_OWNER_KEYS || '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean)
+    .includes(ownerKey);
+}
+
 // 공유 세션 쿠키 존재 여부만 알려준다(httpOnly라 클라이언트가 직접 확인할 수 없음).
 // 유효성까지 보장하지 않으며, 만료된 쿠키는 발급(POST) 시 401로 안내된다.
 export async function GET(request: Request) {
   return Response.json(
-    { data: { authenticated: tokenFromRequest(request) !== '' } },
+    {
+      data: {
+        authenticated: tokenFromRequest(request) !== '',
+        hajunaiVisible: hajunaiVisible(request),
+      },
+    },
     { headers: { 'Cache-Control': 'no-store' } },
   );
 }
@@ -56,6 +74,10 @@ export async function POST(
   const audience = TARGET_AUDIENCE[target];
   if (!audience) {
     return Response.json({ _error: 'unknown_target', traceId }, { status: 400 });
+  }
+
+  if (target === 'hajunai' && !hajunaiVisible(request)) {
+    return Response.json({ _error: 'target_not_available', traceId }, { status: 403 });
   }
 
   const token = tokenFromRequest(request);
