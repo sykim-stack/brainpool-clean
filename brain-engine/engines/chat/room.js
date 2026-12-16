@@ -21,10 +21,13 @@ async function assertRoomOwner(supabase, roomId, deviceId) {
 
 async function createRoom(ctx) {
   const { title, createdBy = 'anonymous', tags = [], maxParticipants = 100, isPublic = true } = ctx.payload || {};
+  const nickname = typeof ctx.payload?.nickname === 'string'
+    ? ctx.payload.nickname.trim().slice(0, 20) || null
+    : null;
   if (!title) return { ...ctx, _error: 'Room title is required' };
   const supabase = await getStorage();
   if (!supabase) return { ...ctx, _error: 'DB connection failed' };
-  const { data, error } = await supabase.from('chat_rooms').insert({ room_name: title, invite_code: generateInviteCode(), room_type: 'chat', created_by: null, owner_device_id: createdBy, is_permanent: false, is_public: isPublic, metadata: { tags, maxParticipants, createdBy, isPublic } }).select().single();
+  const { data, error } = await supabase.from('chat_rooms').insert({ room_name: title, invite_code: generateInviteCode(), room_type: 'chat', created_by: null, owner_device_id: createdBy, is_permanent: false, is_public: isPublic, metadata: { tags, maxParticipants, createdBy, isPublic, nickname } }).select().single();
   if (error) return { ...ctx, _error: error.message };
  return { ...ctx, room: { roomId: data.id, inviteCode: data.invite_code, title: data.room_name, status: 'active', createdBy, ownerDeviceId: data.owner_device_id, createdAt: data.created_at, updatedAt: data.created_at, messageCount: 0, participantCount: 1, maxParticipants, tags } };
 }
