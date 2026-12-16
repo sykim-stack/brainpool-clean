@@ -7,6 +7,11 @@ import {
 } from '@/lib/security/principal';
 import { assertRoomMember } from '@/lib/security/room-access';
 
+function normalizeNickname(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  return value.trim().slice(0, 20) || null;
+}
+
 export async function POST(request: NextRequest) {
   const traceId = crypto.randomUUID();
   try {
@@ -22,6 +27,7 @@ export async function POST(request: NextRequest) {
     // ── send ──
     if (action === 'send') {
       const { roomId, userId, original, analyze = true } = body;
+      const nickname = normalizeNickname(body.nickname);
       if (!roomId || !userId || !original) {
         return NextResponse.json({ payload: null, _error: 'roomId, userId, original required', traceId }, { status: 400 });
       }
@@ -235,6 +241,7 @@ export async function POST(request: NextRequest) {
             // 푸시 알림도 백그라운드
             try {
               const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://corering.vercel.app';
+              const pushText = original.length > 50 ? original.slice(0, 50) + '...' : original;
               await fetch(appUrl + '/api/push/send', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -242,7 +249,7 @@ export async function POST(request: NextRequest) {
                   room_id: roomId,
                   sender_id: effectiveDeviceId,
                   title: 'CoreRing',
-                  body: original.length > 50 ? original.slice(0, 50) + '...' : original,
+                  body: nickname ? `${nickname}: ${pushText}` : pushText,
                   url: `/?room=${roomId}`,
                 }),
               }).catch(() => null);
@@ -258,11 +265,12 @@ export async function POST(request: NextRequest) {
       const flatMeta = {
         ...translationMeta,
         emotion: translationMeta.emotion?.primary || null,
+        nickname,
       };
       const { ChatMessageEngine } = await import('@/brain-engine/engines/chat/message.js');
       const result: any = await ChatMessageEngine({
         type: 'SEND_MESSAGE',
-        payload: { roomId, userId: effectiveDeviceId, original, meta: flatMeta },
+        payload: { roomId, userId: effectiveDeviceId, original, nickname, meta: flatMeta },
         traceId,
         _error: null,
       });
@@ -312,9 +320,10 @@ export async function POST(request: NextRequest) {
     // ── join ──
     if (action === 'join') {
       const { inviteCode } = body;
+      const nickname = normalizeNickname(body.nickname);
       if (!inviteCode) return NextResponse.json({ payload: null, _error: 'inviteCode required', traceId }, { status: 400 });
       const { ChatRoomEngine } = await import('@/brain-engine/engines/chat/room.js');
-      const result: any = await ChatRoomEngine({ type: 'FIND_BY_CODE', payload: { inviteCode }, traceId, _error: null });
+      const result: any = await ChatRoomEngine({ type: 'FIND_BY_CODE', payload: { inviteCode, nickname }, traceId, _error: null });
       if (result._error) return NextResponse.json({ payload: null, _error: result._error, traceId }, { status: 404 });
       return NextResponse.json({ payload: { room: result.payload.room }, _error: null, traceId });
     }
@@ -322,9 +331,10 @@ export async function POST(request: NextRequest) {
     // ── create ──
     if (action === 'create') {
       const { title, createdBy, tags, maxParticipants, isPublic = true } = body;
+      const nickname = normalizeNickname(body.nickname);
       if (!title) return NextResponse.json({ payload: null, _error: 'title required', traceId }, { status: 400 });
       const { ChatRoomEngine } = await import('@/brain-engine/engines/chat/room.js');
-      const result: any = await ChatRoomEngine({ type: 'CREATE_ROOM', payload: { title, createdBy: createdBy || 'anonymous', tags: tags || [], maxParticipants: maxParticipants || 100, isPublic }, traceId, _error: null });
+      const result: any = await ChatRoomEngine({ type: 'CREATE_ROOM', payload: { title, createdBy: createdBy || 'anonymous', nickname, tags: tags || [], maxParticipants: maxParticipants || 100, isPublic }, traceId, _error: null });
       if (result._error) return NextResponse.json({ payload: null, _error: result._error, traceId }, { status: 500 });
       return NextResponse.json({ payload: { room: result.room }, _error: null, traceId }, { status: 201 });
     }

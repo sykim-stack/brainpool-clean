@@ -12,6 +12,7 @@ import WordPreviewSheet from '@/components/WordPreviewSheet';
 import CorePhrase from '@/components/CorePhrase';
 import KiipPractice from '@/components/KiipPractice';
 import ShareRoomModal from '@/components/ShareRoomModal';
+import NicknameModal from '@/components/NicknameModal';
 import AppHandoffButtons from '@/components/AppHandoffButtons';
 import { speakNow } from '@/lib/tts';
 import styles from './page.module.css';
@@ -30,6 +31,7 @@ interface Message {
   culturalNote?: string;
   timestamp: string;
   userId?: string;
+  nickname?: string;
   audioUrl?: string;
 }
 
@@ -70,6 +72,13 @@ const subscribePush = async (deviceId: string) => {
 };
 
 const DEVICE_ID_KEY = 'corering_device_id';
+// 옛 바닐라 JS(public/js/rooms.js)와 같은 키 — 기존 닉네임이 그대로 살아난다.
+const NICKNAME_KEY = 'cr_nickname';
+
+function readNickname(): string {
+  if (typeof window === 'undefined') return '';
+  return (localStorage.getItem(NICKNAME_KEY) || '').trim().slice(0, 20);
+}
 const OWNER_KEY = 'corenull_owner_key';
 
 function readOwnerKey(): string {
@@ -167,6 +176,9 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
   });
   const [showDaily, setShowDaily] = useState(true);
   const [showRoomBanner, setShowRoomBanner] = useState(false);
+  const [nickname, setNickname] = useState('');
+  const [nicknameModalMode, setNicknameModalMode] = useState<'required' | 'change' | null>(null);
+  const pendingRoomActionRef = useRef<(() => void) | null>(null);
   const [shareRoomCode, setShareRoomCode] = useState<string | null>(null);
   const [shareRoomId, setShareRoomId] = useState<string | null>(null);
   const [langHistory, setLangHistory] = useState<string[]>([]);
@@ -213,6 +225,30 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
 
   useEffect(() => {
     setDeviceId(readOrCreateDeviceId());
+    setNickname(readNickname());
+  }, []);
+
+  // 방 생성/입장 게이트: 닉네임이 없으면 모달을 먼저 띄우고, 확인 후 원래 동작을 이어간다.
+  const ensureNickname = useCallback((action: () => void) => {
+    const existing = readNickname();
+    if (existing) {
+      setNickname(existing);
+      action();
+      return;
+    }
+    pendingRoomActionRef.current = action;
+    setNicknameModalMode('required');
+  }, []);
+
+  const handleNicknameConfirm = useCallback((name: string) => {
+    const trimmed = name.trim().slice(0, 20);
+    if (!trimmed) return;
+    localStorage.setItem(NICKNAME_KEY, trimmed);
+    setNickname(trimmed);
+    setNicknameModalMode(null);
+    const pending = pendingRoomActionRef.current;
+    pendingRoomActionRef.current = null;
+    pending?.();
   }, []);
 
   useEffect(() => {
@@ -336,6 +372,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
             culturalNote: m.culturalNote,
             timestamp: m.timestamp || m.createdAt,
             userId: m.userId || '',
+            nickname: m.nickname || undefined,
             audioUrl: m.audioUrl,
           };
         });
@@ -370,6 +407,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
         action: 'send',
         roomId,
         userId: deviceId,
+        nickname: readNickname() || undefined,
         original: text,
         analyze: true,
       }),
@@ -432,23 +470,33 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
     [currentRoomId, deviceId, refreshOpportunities]
   );
 
-  const handleJoinByCode = useCallback(async (inviteCode: string) => {
-    const res = await fetch('/api/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json; charset=utf-8' },
-      body: JSON.stringify({ action: 'join', inviteCode }),
-    }).catch(() => null);
-    const data = res ? await res.json().catch(() => null) : null;
-    if (data?.payload?.room) {
-      setCurrentRoomId(data.payload.room.roomId);
-      setCurrentRoomCode(data.payload.room.inviteCode || '------');
-      saveMyRoom(data.payload.room);
-      setIsRoomMode(false);
-    } else alert('방을 찾을 수 없습니다. 코드를 확인해주세요.');
-  }, []);
+  const handleJoinByCode = useCallback(
+    (inviteCode: string) => {
+      ensureNickname(async () => {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+          body: JSON.stringify({
+            action: 'join',
+            inviteCode,
+            nickname: readNickname() || undefined,
+          }),
+        }).catch(() => null);
+        const data = res ? await res.json().catch(() => null) : null;
+        if (data?.payload?.room) {
+          setCurrentRoomId(data.payload.room.roomId);
+          setCurrentRoomCode(data.payload.room.inviteCode || '------');
+          saveMyRoom(data.payload.room);
+          setIsRoomMode(false);
+        } else alert('방을 찾을 수 없습니다. 코드를 확인해주세요.');
+      });
+    },
+    [ensureNickname]
+  );
 
   useEffect(() => {
     if (initialRoomId) {
+      ensureNickname(() => {
       (async () => {
         const res = await fetch('/api/chat/rooms/' + initialRoomId).catch(() => null);
         const data = res ? await res.json().catch(() => null) : null;
@@ -459,6 +507,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
           saveMyRoom(data.payload.room);
         }
       })();
+      });
       return;
     }
     const params = new URLSearchParams(window.location.search);
@@ -468,6 +517,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
       handleJoinByCode(code.toUpperCase());
       window.history.replaceState({}, '', window.location.pathname);
     } else if (roomParam) {
+      ensureNickname(() => {
       (async () => {
         const res = await fetch('/api/chat/rooms/' + roomParam).catch(() => null);
         const data = res ? await res.json().catch(() => null) : null;
@@ -479,6 +529,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
         }
         window.history.replaceState({}, '', window.location.pathname);
       })();
+      });
     }
   }, [initialRoomId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -599,15 +650,18 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
         deviceId={deviceId}
         visible={isRoomMode && !currentRoomId}
         onSelect={(room) => {
-          setMessages([]);
-          setCurrentRoomId(room.roomId);
-          setCurrentRoomCode(room.inviteCode || '------');
-          saveMyRoom(room);
-          setIsRoomMode(false);
+          ensureNickname(() => {
+            setMessages([]);
+            setCurrentRoomId(room.roomId);
+            setCurrentRoomCode(room.inviteCode || '------');
+            saveMyRoom(room);
+            setIsRoomMode(false);
+          });
         }}
         onJoinCode={handleJoinByCode}
         onDelete={handleDeleteRoom}
-        onCreate={async (title) => {
+        onCreate={(title) => {
+          ensureNickname(async () => {
           const res = await fetch('/api/chat', {
             method: 'POST',
             headers: authHeaders(deviceId, {
@@ -617,6 +671,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
               action: 'create',
               title,
               createdBy: deviceId,
+              nickname: readNickname() || undefined,
               isPublic: true,
             }),
           }).catch(() => null);
@@ -630,6 +685,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
             setIsRoomMode(false);
             loadRooms();
           }
+          });
         }}
       />
 
@@ -684,6 +740,8 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
               <RoomBar
                 roomId={currentRoomId}
                 roomCode={currentRoomCode}
+                nickname={nickname || '익명'}
+                onNicknameClick={() => setNicknameModalMode('change')}
                 onExit={handleExitRoom}
                 onShare={() => {
                   setShareRoomCode(currentRoomCode);
@@ -712,6 +770,13 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
                   timestamp={m.timestamp}
                   deviceId={deviceId}
                   messageId={m.messageId}
+                  nickname={
+                    m.nickname ||
+                    (currentRoomId && deviceId && m.userId === deviceId
+                      ? nickname || undefined
+                      : undefined)
+                  }
+                  isMine={!!deviceId && m.userId === deviceId}
                   isFirstLang={!firstLanguage || m.sourceLang === firstLanguage}
                   audioUrl={m.audioUrl}
                   onClick={() => handleBubbleClick(m)}
@@ -806,6 +871,19 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
           setWordPreviewLoading(false);
         }}
       />
+
+      {nicknameModalMode && (
+        <NicknameModal
+          mode={nicknameModalMode}
+          initialValue={nickname}
+          onConfirm={handleNicknameConfirm}
+          onCancel={
+            nicknameModalMode === 'change'
+              ? () => setNicknameModalMode(null)
+              : undefined
+          }
+        />
+      )}
 
       {shareRoomCode && shareRoomId && (
         <ShareRoomModal

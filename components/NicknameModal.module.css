@@ -1,0 +1,88 @@
+/* NicknameModal.module.css — 옛 바닐라 닉네임 모달(public/js/rooms.js) 복구 */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 200;
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.modal {
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 32px 24px;
+  width: 100%;
+  max-width: 320px;
+  box-sizing: border-box;
+}
+
+.label {
+  font-size: 11px;
+  letter-spacing: 3px;
+  color: var(--color-text-muted);
+  margin-bottom: 16px;
+}
+
+.title {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-text);
+  margin-bottom: 24px;
+}
+
+.current {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  margin-top: -16px;
+  margin-bottom: 20px;
+  font-family: monospace;
+}
+
+.input {
+  width: 100%;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  color: var(--color-text);
+  font-size: 16px;
+  outline: none;
+  box-sizing: border-box;
+  margin-bottom: 16px;
+}
+
+.inputInvalid {
+  border-color: #a55;
+}
+
+.confirmBtn {
+  width: 100%;
+  background: #fff;
+  border: none;
+  border-radius: 16px;
+  padding: 16px;
+  color: #000;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+  min-height: var(--touch-min-height);
+}
+
+.cancelBtn {
+  width: 100%;
+  background: none;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  padding: 12px;
+  border-radius: 16px;
+  font-size: 13px;
+  cursor: pointer;
+  margin-top: 8px;
+  min-height: var(--touch-min-height);
+}

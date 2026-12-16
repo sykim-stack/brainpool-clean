@@ -1,11 +1,19 @@
 import { getStorage } from '../../connectors/storage.js';
 
+function normalizeNickname(value) {
+  if (typeof value !== 'string') return null;
+  return value.trim().slice(0, 20) || null;
+}
+
 function isUUID(str) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str || '');
 }
 
 async function sendMessage(ctx) {
   const { roomId, userId, original, meta = {} } = ctx.payload || {};
+  // messages.nickname 컬럼 존재가 확인되지 않아 기존 meta(jsonb) 구조에 저장한다.
+  // (옛 chat_messages/chat_participants의 nickname 컬럼과는 별개 테이블)
+  const nickname = normalizeNickname(ctx.payload?.nickname) || normalizeNickname(meta.nickname);
   if (!roomId || !userId || !original) return { ...ctx, _error: 'roomId, userId, original required' };
   if (!isUUID(roomId)) return { ...ctx, _error: 'roomId is not UUID: ' + roomId };
   const db = await getStorage();
@@ -37,6 +45,7 @@ async function sendMessage(ctx) {
     // ADR-002: relations.tb_trans_log_id → Language Knowledge 참조
     relations: meta.tbTransLogId ? { tb_trans_log_id: meta.tbTransLogId } : {},
     meta: {
+      nickname,
       emotion:         meta.emotion || null,
       riskScore:       meta.riskScore ?? 0,
       intent:          meta.intent || null,
@@ -57,6 +66,7 @@ async function sendMessage(ctx) {
     messageId,
     roomId,
     userId,
+    nickname,
     original,
     translations: {
       ko: meta.translations?.ko || null,
@@ -96,6 +106,7 @@ async function getHistory(ctx) {
       messageId:    m.id,
       roomId:       m.room_id,
       userId:       m.device_id || 'unknown',
+      nickname:     m.meta?.nickname || m.nickname || null,
       original:     m.content || '',
       translated:   translatedText,
       translations: Object.keys(translationsCol).length > 0

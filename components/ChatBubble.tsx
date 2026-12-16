@@ -15,6 +15,8 @@ interface ChatBubbleProps {
   timestamp: string;
   deviceId: string;
   messageId: string;
+  nickname?: string;
+  isMine?: boolean;
   isFirstLang: boolean;
   onClick?: () => void;
   audioUrl?: string;
@@ -30,6 +32,8 @@ export default function ChatBubble({
   riskScore,
   timestamp,
   deviceId,
+  nickname,
+  isMine,
   isFirstLang,
   onClick,
   onWordClick,
@@ -167,6 +171,11 @@ export default function ChatBubble({
     >
       <div className={styles.bubble}>
         <div className={styles.meta}>
+          {nickname && (
+            <span className={styles.nickname}>
+              {isMine ? '👤' : '💬'} {nickname}
+            </span>
+          )}
           <span className={styles.langLabel}>
             {(sourceLang || '?').toUpperCase()} → {(targetLang || '?').toUpperCase()}
           </span>
