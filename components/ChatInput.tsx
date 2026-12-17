@@ -1,6 +1,7 @@
-﻿'use client';
-import { useState, useRef } from 'react';
+'use client';
+import { useState, useRef, useEffect } from 'react';
 import styles from './ChatInput.module.css';
+import { getUiLocale } from '../lib/locale';
 
 interface ChatInputProps {
   onSend: (text: string) => void;
@@ -10,10 +11,25 @@ interface ChatInputProps {
 }
 
 const SILENCE_TIMEOUT_MS = 5000;
+const VOICE_LANG_KEY = 'cr_voice_lang';
+
+type VoiceLang = 'ko-KR' | 'vi-VN';
+
+function loadVoiceLang(): VoiceLang {
+  try {
+    const saved = localStorage.getItem(VOICE_LANG_KEY);
+    if (saved === 'ko-KR' || saved === 'vi-VN') return saved;
+  } catch {
+    // private mode 등
+  }
+  // 저장값이 없으면 UI 언어를 기본값으로 (베트남어 UI면 베트남어 음성 인식)
+  return getUiLocale() === 'vi' ? 'vi-VN' : 'ko-KR';
+}
 
 export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
   const [text, setText] = useState('');
   const [isRecording, setIsRecording] = useState(false);
+  const [voiceLang, setVoiceLang] = useState<VoiceLang>('ko-KR');
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recognitionRef = useRef<any>(null);
@@ -23,6 +39,23 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
   // 탭이 아주 짧은 간격으로 두 번 들어오는 것(더블탭 등)을 대비해
   // start/stop이 각각 정확히 1회만 실행되도록 막는다.
   const recordingGuardRef = useRef(false);
+
+  useEffect(() => {
+    setVoiceLang(loadVoiceLang());
+  }, []);
+
+  const toggleVoiceLang = () => {
+    if (recordingGuardRef.current) return;
+    setVoiceLang((prev) => {
+      const next: VoiceLang = prev === 'ko-KR' ? 'vi-VN' : 'ko-KR';
+      try {
+        localStorage.setItem(VOICE_LANG_KEY, next);
+      } catch {
+        // 저장소 사용 불가 환경에서는 현재 화면 상태만 유지한다.
+      }
+      return next;
+    });
+  };
 
   const handleSend = () => {
     if (!text.trim()) return;
@@ -55,6 +88,16 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
     }
   };
 
+  // 인식 결과를 바로 전송하지 않고 입력창에 넣어 확인 후 보내게 한다.
+  // (오인식된 문장이 그대로 방에 올라가는 것을 막기 위함)
+  const putTranscriptInInput = () => {
+    const transcript = transcriptRef.current.trim();
+    transcriptRef.current = '';
+    if (!transcript) return;
+    setText((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+    inputRef.current?.focus();
+  };
+
   // 마지막 onresult로부터 SILENCE_TIMEOUT_MS 동안 새 결과가 없으면 자동 종료
   const resetSilenceTimer = () => {
     clearSilenceTimer();
@@ -76,7 +119,7 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
         return;
       }
       const rec = new SpeechRecognition();
-      rec.lang = 'ko-KR';
+      rec.lang = voiceLang;
       rec.continuous = true;
       rec.interimResults = true;
       rec.onresult = (e: any) => {
@@ -95,6 +138,7 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
         clearSilenceTimer();
         recordingGuardRef.current = false;
         setIsRecording(false);
+        putTranscriptInInput();
       };
       rec.start();
       recognitionRef.current = rec;
@@ -115,10 +159,7 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
     setIsRecording(false);
     try { recognitionRef.current?.stop(); } catch (e) {}
     setTimeout(() => {
-      if (transcriptRef.current) {
-        onSend(transcriptRef.current);
-        transcriptRef.current = '';
-      }
+      putTranscriptInInput();
     }, 500);
   };
 
@@ -142,6 +183,16 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
         className={styles.textarea}
         rows={1}
       />
+      <button
+        onClick={toggleVoiceLang}
+        className={styles.voiceLangBtn}
+        type="button"
+        disabled={isRecording}
+        aria-label={voiceLang === 'ko-KR' ? '음성 언어: 한국어. 누르면 베트남어로 전환' : '음성 언어: 베트남어. 누르면 한국어로 전환'}
+        title={voiceLang === 'ko-KR' ? '한국어 음성 입력' : '베트남어 음성 입력'}
+      >
+        {voiceLang === 'ko-KR' ? '한' : 'VI'}
+      </button>
       <button
         onClick={handleMicTap}
         className={`${styles.voiceBtn} ${isRecording ? styles.recording : ''}`}
