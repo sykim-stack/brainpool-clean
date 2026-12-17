@@ -22,6 +22,7 @@ function keywordFallback(text) {
   }
   return {
     emotion: label, emotionScore: score, riskScore: 0, intent: 'NEUTRAL', intentConf: 'inferred',
+    analysisSource: 'fallback',
     meaningScore: null, culturalNote: null, isCulturalAdjusted: false, contextType: null, keywords: [],
   };
 }
@@ -97,6 +98,7 @@ export async function analyze(ctx) {
         : typeof gemini.risk_reason === 'string'
           ? [gemini.risk_reason]
           : null,
+      analysisSource: 'gemini',
       culturalNote: gemini.is_cultural ? (gemini.cultural_note || null) : null,
       isCulturalAdjusted: !!gemini.is_cultural,
       contextType: gemini.context_type || null,
@@ -122,6 +124,7 @@ function mergePayload(ctx, result) {
       meaningScore: result.meaningScore,
       meaningReason: result.meaningReason ?? null,
       riskReason: result.riskReason ?? null,
+      analysisSource: result.analysisSource ?? null,
       culturalNote: result.culturalNote,
       isCulturalAdjusted: result.isCulturalAdjusted,
       contextType: result.contextType ?? null,

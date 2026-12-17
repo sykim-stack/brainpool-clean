@@ -241,6 +241,15 @@ export class RingLexiconLayer {
       meaning = isKorean ? lexiconMatch.translations.vi : lexiconMatch.translations.ko;
     }
 
+    // 분석 완료 여부: 선제 저장된 로그(intent/meaning_score 모두 null)는 분석 중
+    const analysisDone = !!(
+      analysisData &&
+      (analysisData.intent ||
+        analysisData.meaning_score != null ||
+        analysisData.risk_reason ||
+        (analysisData.risk_score ?? 0) > 0)
+    );
+
     return { ...ctx, result: {
       word,
       standard:        data?.standard_word || lexiconMatch?.matchedWord || null,
@@ -252,6 +261,8 @@ export class RingLexiconLayer {
       culturalNote:    data?.notes || null,
       riskScore:       analysisData?.risk_score ?? data?.conflict_weight ?? 0,
       riskReason:      analysisData?.risk_reason ?? null,
+      analysisDone,
+      analysisPending: !!analysisData && !analysisDone,
       emotion:         analysisData?.emotion || ((data?.emotion_score || 0) > 0.5 ? '긍정' : '중립'),
       emotionScore:    analysisData?.emotion_score ?? data?.emotion_score ?? null,
       meaningScore:    analysisData?.meaning_score ?? null,
