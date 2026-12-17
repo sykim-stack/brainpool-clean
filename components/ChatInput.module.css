@@ -13,6 +13,67 @@
   overflow: hidden;
 }
 
+/* 자동완성 추천 줄: 입력 중에만 언어 칩 줄 위에 임시로 생긴다.
+   왼쪽 CoreNull/MindWorld 자리와 오른쪽 언어 칩 자리를 차지하지 않는다. */
+.suggestRow {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.suggestRow::-webkit-scrollbar {
+  display: none;
+}
+
+.suggestChip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 220px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text);
+  cursor: pointer;
+  line-height: 1;
+  transition: var(--transition-fast);
+}
+
+.suggestChip:hover,
+.suggestChip:active {
+  background: var(--color-surface);
+}
+
+.suggestWord {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.suggestMeaning {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--color-text-muted, var(--color-text));
+}
+
 .langRow {
   display: flex;
   justify-content: flex-end;
@@ -156,5 +217,9 @@
 
   .textarea {
     font-size: var(--font-md);
+  }
+
+  .suggestChip {
+    max-width: 180px;
   }
 }

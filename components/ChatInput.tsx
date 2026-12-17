@@ -10,8 +10,22 @@ interface ChatInputProps {
   onVoiceSend?: (audioUrl: string) => void;
 }
 
+interface Suggestion {
+  word: string;
+  meaning: string;
+  frequency?: number;
+}
+
+interface TokenContext {
+  start: number;
+  end: number;
+  query: string;
+  lang: 'ko' | 'vi';
+}
+
 const SILENCE_TIMEOUT_MS = 5000;
 const VOICE_LANG_KEY = 'cr_voice_lang';
+const SUGGEST_DEBOUNCE_MS = 200;
 
 type VoiceLang = 'ko-KR' | 'vi-VN';
 
@@ -26,8 +40,42 @@ function loadVoiceLang(): VoiceLang {
   return getUiLocale() === 'vi' ? 'vi-VN' : 'ko-KR';
 }
 
+// 커서 앞 마지막 토큰을 자동완성 조회어로 뽑는다.
+// 성조 있는 입력 기준이라 베트남어는 최소 2자, 한국어는 1자부터 조회한다.
+function getTokenContext(value: string, cursor: number): TokenContext | null {
+  const beforeCursor = value.slice(0, cursor);
+  const match = beforeCursor.match(/([^\s]+)$/);
+  if (!match) return null;
+
+  const rawToken = match[1];
+  // 문장부호로 끝난 토큰은 이미 완성된 것으로 보고 추천하지 않는다.
+  if (/[^\p{L}\p{N}]$/u.test(rawToken)) return null;
+
+  const leadingPunctuation = rawToken.match(/^[^\p{L}\p{N}]+/u)?.[0].length ?? 0;
+  const query = rawToken.slice(leadingPunctuation);
+  if (!query || query.length > 40) return null;
+
+  const lang: TokenContext['lang'] | null = /[가-힣]/.test(query)
+    ? 'ko'
+    : /\p{L}/u.test(query)
+      ? 'vi'
+      : null;
+  if (!lang) return null;
+  if (lang === 'vi' && query.length < 2) return null;
+
+  return {
+    start: cursor - rawToken.length + leadingPunctuation,
+    end: cursor,
+    query,
+    lang,
+  };
+}
+
 export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
   const [text, setText] = useState('');
+  const [cursor, setCursor] = useState(0);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [suggestToken, setSuggestToken] = useState<TokenContext | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [voiceLang, setVoiceLang] = useState<VoiceLang>('ko-KR');
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -35,6 +83,9 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
   const recognitionRef = useRef<any>(null);
   const transcriptRef = useRef<string>('');
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 음성 인식 결과를 넣은 직후에는 자동완성을 띄우지 않는다.
+  // 다음 수동 입력부터 다시 조회한다.
+  const suppressSuggestRef = useRef(false);
   // press-and-hold → tap-to-toggle 전환에 따른 가드.
   // 탭이 아주 짧은 간격으로 두 번 들어오는 것(더블탭 등)을 대비해
   // start/stop이 각각 정확히 1회만 실행되도록 막는다.
@@ -43,6 +94,54 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
   useEffect(() => {
     setVoiceLang(loadVoiceLang());
   }, []);
+
+  // 자동완성: 입력 중 마지막 토큰으로 200ms 디바운스 조회한다.
+  // 추천 줄은 입력 중에만 언어 칩 줄 위에 임시로 생겨,
+  // 왼쪽 CoreNull/MindWorld 자리와 언어 칩 자리를 밀지 않는다.
+  useEffect(() => {
+    if (isRecording || suppressSuggestRef.current) {
+      setSuggestions([]);
+      setSuggestToken(null);
+      return;
+    }
+
+    const context = getTokenContext(text, cursor);
+    if (!context) {
+      setSuggestions([]);
+      setSuggestToken(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ q: context.query, lang: context.lang });
+        const response = await fetch(`/api/suggest?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`suggest ${response.status}`);
+        const data = await response.json();
+        const nextSuggestions = Array.isArray(data?.suggestions)
+          ? data.suggestions.filter(
+              (item: any) =>
+                typeof item?.word === 'string' && typeof item?.meaning === 'string'
+            )
+          : [];
+        setSuggestToken(nextSuggestions.length > 0 ? context : null);
+        setSuggestions(nextSuggestions.slice(0, 6));
+      } catch (error: any) {
+        if (error?.name !== 'AbortError') {
+          setSuggestions([]);
+          setSuggestToken(null);
+        }
+      }
+    }, SUGGEST_DEBOUNCE_MS);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [text, cursor, isRecording]);
 
   const toggleVoiceLang = () => {
     if (recordingGuardRef.current) return;
@@ -57,10 +156,17 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
     });
   };
 
+  const clearSuggestions = () => {
+    setSuggestions([]);
+    setSuggestToken(null);
+  };
+
   const handleSend = () => {
     if (!text.trim()) return;
     onSend(text.trim());
     setText('');
+    setCursor(0);
+    clearSuggestions();
     if (onTypingChange) onTypingChange(false);
     inputRef.current?.focus();
   };
@@ -73,12 +179,36 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    suppressSuggestRef.current = false;
     setText(e.target.value);
+    setCursor(e.target.selectionStart ?? e.target.value.length);
     if (onTypingChange) {
       onTypingChange(true);
       if (typingTimer.current) clearTimeout(typingTimer.current);
       typingTimer.current = setTimeout(() => onTypingChange(false), 1500);
     }
+  };
+
+  const updateCursor = (e: React.SyntheticEvent<HTMLTextAreaElement>) => {
+    setCursor(e.currentTarget.selectionStart ?? e.currentTarget.value.length);
+  };
+
+  const selectSuggestion = (suggestion: Suggestion) => {
+    if (!suggestToken) return;
+    const inserted = `${suggestion.word} `;
+    let suffix = text.slice(suggestToken.end);
+    // 뒤에 이미 공백이 있으면 하나만 남긴다.
+    if (suffix.startsWith(' ')) suffix = suffix.slice(1);
+    const nextText = `${text.slice(0, suggestToken.start)}${inserted}${suffix}`;
+    const nextCursor = suggestToken.start + inserted.length;
+
+    setText(nextText);
+    setCursor(nextCursor);
+    clearSuggestions();
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(nextCursor, nextCursor);
+    });
   };
 
   const clearSilenceTimer = () => {
@@ -94,6 +224,8 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
     const transcript = transcriptRef.current.trim();
     transcriptRef.current = '';
     if (!transcript) return;
+    suppressSuggestRef.current = true;
+    clearSuggestions();
     setText((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
     inputRef.current?.focus();
   };
@@ -174,6 +306,28 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
 
   return (
     <div className={styles.wrapper}>
+      {suggestions.length > 0 && (
+        <div className={styles.suggestRow} role="listbox" aria-label="자동완성 추천">
+          {suggestions.map((suggestion) => (
+            <button
+              key={`${suggestion.word}-${suggestion.meaning}`}
+              type="button"
+              role="option"
+              aria-selected="false"
+              className={styles.suggestChip}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                selectSuggestion(suggestion);
+              }}
+              onClick={() => selectSuggestion(suggestion)}
+              aria-label={`${suggestion.word}, ${suggestion.meaning}`}
+            >
+              <span className={styles.suggestWord}>{suggestion.word}</span>
+              <span className={styles.suggestMeaning}>{suggestion.meaning}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className={styles.langRow}>
         <button
           onClick={toggleVoiceLang}
@@ -191,6 +345,9 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
         ref={inputRef}
         value={text}
         onChange={handleChange}
+        onSelect={updateCursor}
+        onClick={updateCursor}
+        onKeyUp={updateCursor}
         onKeyDown={handleKeyDown}
         placeholder="메시지를 입력하세요..."
         className={styles.textarea}
