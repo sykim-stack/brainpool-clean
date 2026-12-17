@@ -11,6 +11,8 @@ interface WordModalProps {
     sourceLang?: string;
     emotion?: string;
     riskScore?: number;
+    riskReason?: string[] | string | null;
+    analysisDone?: boolean | null;
     intent?: string;
     culturalNote?: string;
     sessionId?: string;
@@ -65,6 +67,7 @@ export default function WordModal({ data, onClose, userId }: WordModalProps) {
   const [isMeaningSaved, setIsMeaningSaved] = useState(false);
   const [isMeaningSaving, setIsMeaningSaving] = useState(false);
   const [ttsUnavailable, setTtsUnavailable] = useState(false);
+  const [analysisPending, setAnalysisPending] = useState(false);
   const mediaRecorder = useRef<MediaRecorder | null>(null);
   const audioChunks = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
@@ -82,33 +85,53 @@ export default function WordModal({ data, onClose, userId }: WordModalProps) {
     setIsMeaningSaved(false);
     setIsMeaningSaving(false);
 
+    // 분석값이 아직 없으면 Gemini 백그라운드 완료까지 폴링 재조회
+    // (기존 2.5초 1회만으로는 분석이 늦을 때 위험지수바가 사라졌다)
+    let cancelled = false;
+    const delays = [0, 2500, 4000, 6000, 8000];
+    const hasAnalysis = (payload: any) =>
+      !!payload &&
+      (payload.analysisDone === true ||
+        (typeof payload.riskScore === 'number' && payload.riskScore > 0) ||
+        !!payload.intent ||
+        payload.meaningScore != null);
+
     const fetchWordData = async () => {
-      const res = await fetch('/api/phrase', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json; charset=utf-8' },
-        body: JSON.stringify({ action: 'getWordData', word: word_for_effect }),
-      }).catch(() => null);
-      const json = res ? await res.json().catch(() => null) : null;
-      if (json?.success && json.payload) {
-        setWordDetail(json.payload);
-        // 분석값(riskScore)이 아직 없으면 Gemini 백그라운드 완료 후 재조회
-        if (!json.payload.riskScore || json.payload.riskScore === 0) {
-          setTimeout(async () => {
-            const res2 = await fetch('/api/phrase', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json; charset=utf-8' },
-              body: JSON.stringify({ action: 'getWordData', word: word_for_effect }),
-            }).catch(() => null);
-            const json2 = res2 ? await res2.json().catch(() => null) : null;
-            if (json2?.success && json2.payload?.riskScore) {
-              setWordDetail(json2.payload);
+      if (!(typeof data?.riskScore === 'number' && data.riskScore > 0) && !data?.analysisDone) {
+        setAnalysisPending(true);
+      }
+      for (const delay of delays) {
+        if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+        if (cancelled) return;
+        const res = await fetch('/api/phrase', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+          body: JSON.stringify({ action: 'getWordData', word: word_for_effect }),
+        }).catch(() => null);
+        const json = res ? await res.json().catch(() => null) : null;
+        if (cancelled) return;
+        if (json?.success && json.payload) {
+          setWordDetail((prev: any) => {
+            // 재조회 결과가 0이면 이전/메시지 쪽 분석값을 가리지 않는다
+            if (
+              prev &&
+              !(json.payload.riskScore > 0) &&
+              (prev.riskScore > 0 || prev.analysisDone)
+            ) {
+              return prev;
             }
-          }, 2500); // Gemini 분석 완료 대기
+            return json.payload;
+          });
+          if (hasAnalysis(json.payload)) break;
         }
       }
+      if (!cancelled) setAnalysisPending(false);
     };
 
     fetchWordData();
+    return () => {
+      cancelled = true;
+    };
   }, [word_for_effect]);
 
   useEffect(() => {
@@ -149,7 +172,23 @@ export default function WordModal({ data, onClose, userId }: WordModalProps) {
       : (detail?.meaning || (isUnknownWord ? userMeaning.trim() : '')))
     : data.sentence;
   const emotion = detail?.emotion || data.emotion;
-  const riskScore = detail?.riskScore ?? data.riskScore;
+  // detail의 0이 메시지 쪽 분석값을 가리지 않도록 큰 값을 쓴다
+  const riskScore = Math.max(
+    typeof detail?.riskScore === 'number' ? detail.riskScore : 0,
+    typeof data.riskScore === 'number' ? data.riskScore : 0,
+  );
+  const riskReasonRaw = detail?.riskReason || data.riskReason;
+  const riskReasons: string[] = Array.isArray(riskReasonRaw)
+    ? riskReasonRaw
+    : riskReasonRaw
+      ? [String(riskReasonRaw)]
+      : [];
+  const analysisDone =
+    detail?.analysisDone === true ||
+    data.analysisDone === true ||
+    riskScore > 0 ||
+    !!detail?.intent ||
+    detail?.meaningScore != null;
   const intent = detail?.intent || data.intent;
   const culturalNote = detail?.culturalNote || data.culturalNote;
   const sourceLang = data.sourceLang;
@@ -404,28 +443,38 @@ export default function WordModal({ data, onClose, userId }: WordModalProps) {
           )}
         </Section>
 
-        {riskScore !== undefined && riskScore > 0 && (
-          <Section title="⚠ 위험 분석">
-            <div className={styles.riskRow}>
-              <div className={styles.riskTrack}>
-                <div
-                  className={`${styles.riskBar} ${riskClass(riskScore)}`}
-                  style={{ width: `${Math.round(riskScore * 100)}%` }}
-                />
-              </div>
-              <span className={`${styles.riskValue} ${riskClass(riskScore)}`}>
-                {Math.round(riskScore * 100)}%
-              </span>
+        <Section title="⚠ 위험 분석">
+          <div className={styles.riskRow}>
+            <div className={styles.riskTrack}>
+              <div
+                className={`${styles.riskBar} ${riskClass(riskScore)}`}
+                style={{ width: `${Math.round(riskScore * 100)}%` }}
+              />
             </div>
-            {detail?.riskReason && Array.isArray(detail.riskReason) && detail.riskReason.length > 0 && (
-              <ul style={{ marginTop: '8px', fontSize: '12px', color: 'var(--text-sub)', paddingLeft: '16px' }}>
-                {detail.riskReason.map((r: string, i: number) => (
-                  <li key={i}>✓ {r}</li>
-                ))}
-              </ul>
-            )}
-          </Section>
-        )}
+            <span className={`${styles.riskValue} ${riskClass(riskScore)}`}>
+              {analysisPending && !analysisDone
+                ? '분석 중'
+                : `${Math.round(riskScore * 100)}%`}
+            </span>
+          </div>
+          {analysisPending && !analysisDone && (
+            <p style={{ marginTop: '8px', fontSize: '12px', color: 'var(--text-sub)' }}>
+              위험도를 분석 중이에요…
+            </p>
+          )}
+          {!analysisPending && !analysisDone && (
+            <p style={{ marginTop: '8px', fontSize: '12px', color: 'var(--text-sub)' }}>
+              분석 없음 — 아직 위험 신호가 확인되지 않았어요
+            </p>
+          )}
+          {riskReasons.length > 0 && (
+            <ul style={{ marginTop: '8px', fontSize: '12px', color: 'var(--text-sub)', paddingLeft: '16px' }}>
+              {riskReasons.map((r: string, i: number) => (
+                <li key={i}>✓ {r}</li>
+              ))}
+            </ul>
+          )}
+        </Section>
 
         {culturalNote && (
           <Section title="🔍 문화 메모">

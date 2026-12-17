@@ -183,24 +183,14 @@ export async function POST(request: NextRequest) {
                 }
               }
 
-              // ── repetition_count 계산 (CoreHub 합의 스키마) ──────
+              // ── 분석 결과를 messages.meta에 병합 (위험지수바 표시용) ──
+              // + repetition_count 계산 (CoreHub 합의 스키마)
               try {
-                if (db && ap?.intent) {
-                  const REPETITION_WINDOW_SEC = 300;
-                  const windowStart = new Date(Date.now() - REPETITION_WINDOW_SEC * 1000).toISOString();
-
-                  const { count, error: countError } = await db
-                    .from('messages')
-                    .select('id', { count: 'exact', head: true })
-                    .eq('room_id', roomId)
-                    .eq('device_id', effectiveDeviceId)
-                    .eq('meta->>intent', ap.intent)
-                    .gte('created_at', windowStart);
-
-                  if (countError) {
-                    console.warn('[chat/send] repetition_count 조회 실패:', countError.message);
-                  } else {
-                    const { data: targetRow, error: findError } = await db
+                if (db) {
+                  // 메시지 행은 Step 3에서 저장된다. 분석이 먼저 끝나면 잠시 재시도한다.
+                  let targetRow: any = null;
+                  for (let attempt = 0; attempt < 5 && !targetRow; attempt++) {
+                    const { data, error: findError } = await db
                       .from('messages')
                       .select('id, meta')
                       .eq('room_id', roomId)
@@ -209,30 +199,67 @@ export async function POST(request: NextRequest) {
                       .order('created_at', { ascending: false })
                       .limit(1)
                       .maybeSingle();
+                    if (!findError && data?.id) targetRow = data;
+                    else await new Promise((r) => setTimeout(r, 1000));
+                  }
 
-                    if (!findError && targetRow?.id) {
-                      const repetitionCount = (count ?? 0) + 1;
-                      const mergedMeta = {
-                        ...(targetRow.meta || {}),
-                        intent: ap.intent,
-                        repetitionCount,
-                        repetitionWindowSec: REPETITION_WINDOW_SEC,
-                        repetitionBasis: 'intent',
-                      };
-                      const { error: updateError } = await db
-                        .from('messages')
-                        .update({ meta: mergedMeta })
-                        .eq('id', targetRow.id);
-                      if (updateError) {
-                        console.warn('[chat/send] repetition_count 저장 실패:', updateError.message);
-                      } else {
-                        console.log(`[chat/send] repetition_count=${repetitionCount} intent=${ap.intent} messageId=${targetRow.id}`);
-                      }
+                  let repetitionCount: number | null = null;
+                  const REPETITION_WINDOW_SEC = 300;
+                  if (ap?.intent) {
+                    const windowStart = new Date(Date.now() - REPETITION_WINDOW_SEC * 1000).toISOString();
+                    const { count, error: countError } = await db
+                      .from('messages')
+                      .select('id', { count: 'exact', head: true })
+                      .eq('room_id', roomId)
+                      .eq('device_id', effectiveDeviceId)
+                      .eq('meta->>intent', ap.intent)
+                      .gte('created_at', windowStart);
+                    if (countError) {
+                      console.warn('[chat/send] repetition_count 조회 실패:', countError.message);
+                    } else {
+                      repetitionCount = (count ?? 0) + 1;
                     }
+                  }
+
+                  if (targetRow?.id) {
+                    const mergedMeta = {
+                      ...(targetRow.meta || {}),
+                      riskScore: ap?.riskScore ?? 0,
+                      riskReason: ap?.riskReason ?? null,
+                      emotion: ap?.emotion || null,
+                      intent: ap?.intent || null,
+                      meaningScore: ap?.meaningScore ?? null,
+                      culturalNote: ap?.culturalNote || null,
+                      detectedDialect: ap?.detectedDialect || 'unknown',
+                      isSouthern: ap?.isSouthern ?? false,
+                      analysisDone: true,
+                      analysisSource: ap?.analysisSource || null,
+                      ...(repetitionCount != null
+                        ? {
+                            repetitionCount,
+                            repetitionWindowSec: REPETITION_WINDOW_SEC,
+                            repetitionBasis: 'intent',
+                          }
+                        : {}),
+                    };
+                    const { error: updateError } = await db
+                      .from('messages')
+                      .update({ meta: mergedMeta })
+                      .eq('id', targetRow.id);
+                    if (updateError) {
+                      console.warn('[chat/send] 분석값 meta 병합 실패:', updateError.message);
+                    } else {
+                      console.log(
+                        `[chat/send] 분석값 meta 병합 완료 risk=${mergedMeta.riskScore} ` +
+                        `source=${mergedMeta.analysisSource} messageId=${targetRow.id}`
+                      );
+                    }
+                  } else {
+                    console.warn('[chat/send] 분석값 병합 대상 메시지를 찾지 못함');
                   }
                 }
               } catch (e: any) {
-                console.warn('[chat/send] repetition_count 계산 예외:', e.message);
+                console.warn('[chat/send] 분석값 meta 병합 예외:', e.message);
               }
             } catch (e: any) {
               console.warn('[chat/send] 백그라운드 분석 실패:', e.message);
