@@ -174,6 +174,19 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
 
   return (
     <div className={styles.wrapper}>
+      <div className={styles.langRow}>
+        <button
+          onClick={toggleVoiceLang}
+          className={styles.voiceLangBtn}
+          type="button"
+          disabled={isRecording}
+          aria-label={voiceLang === 'ko-KR' ? '음성 언어: 한국어. 누르면 베트남어로 전환' : '음성 언어: 베트남어. 누르면 한국어로 전환'}
+          title={voiceLang === 'ko-KR' ? '한국어 음성 입력' : '베트남어 음성 입력'}
+        >
+          🎙 {voiceLang === 'ko-KR' ? '한' : 'VI'}
+        </button>
+      </div>
+      <div className={styles.inputRow}>
       <textarea
         ref={inputRef}
         value={text}
@@ -183,16 +196,6 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
         className={styles.textarea}
         rows={1}
       />
-      <button
-        onClick={toggleVoiceLang}
-        className={styles.voiceLangBtn}
-        type="button"
-        disabled={isRecording}
-        aria-label={voiceLang === 'ko-KR' ? '음성 언어: 한국어. 누르면 베트남어로 전환' : '음성 언어: 베트남어. 누르면 한국어로 전환'}
-        title={voiceLang === 'ko-KR' ? '한국어 음성 입력' : '베트남어 음성 입력'}
-      >
-        {voiceLang === 'ko-KR' ? '한' : 'VI'}
-      </button>
       <button
         onClick={handleMicTap}
         className={`${styles.voiceBtn} ${isRecording ? styles.recording : ''}`}
@@ -212,6 +215,7 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
           <polyline points="5 12 12 5 19 12" />
         </svg>
       </button>
+      </div>
     </div>
   );
 }
