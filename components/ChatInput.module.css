@@ -17,9 +17,13 @@
    왼쪽 CoreNull/MindWorld 자리와 오른쪽 언어 칩 자리를 차지하지 않는다. */
 .suggestRow {
   display: flex;
+  align-items: center;
   gap: 6px;
   width: 100%;
   min-width: 0;
+  min-height: 36px;
+  padding: 2px 0;
+  box-sizing: border-box;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -33,7 +37,8 @@
 .suggestChip {
   flex: 0 0 auto;
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  justify-content: center;
   gap: 6px;
   max-width: 220px;
   height: 32px;
@@ -62,6 +67,7 @@
   white-space: nowrap;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1;
 }
 
 .suggestMeaning {
@@ -71,13 +77,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11px;
+  line-height: 1;
   color: var(--color-text-muted, var(--color-text));
 }
 
 .langRow {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   width: 100%;
+  min-height: 24px;
 }
 
 .inputRow {
@@ -166,6 +175,7 @@
 
 .voiceLangBtn {
   flex: 0 0 auto;
+  align-self: center;
   display: flex;
   align-items: center;
   justify-content: center;
