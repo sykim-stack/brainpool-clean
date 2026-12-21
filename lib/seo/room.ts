@@ -33,12 +33,13 @@ export async function getPublicRoomSeo(roomId: string): Promise<PublicRoomSeo | 
     const supabase = getSupabase();
     if (!supabase) return null;
 
-    const { data: room } = await supabase
+    const { data } = await supabase
       .from('chat_rooms')
       .select('room_name, is_public, created_at')
       .eq('id', roomId)
       .maybeSingle();
 
+    const room = data as { room_name: string | null; is_public: boolean; created_at: string | null } | null;
     if (!room || room.is_public !== true) return null;
 
     const { data: rows } = await supabase
