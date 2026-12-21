@@ -789,20 +789,8 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
           </>
         )}
 
-        <section
-          aria-label="서비스 소개"
-          style={{
-            position: 'absolute',
-            width: 1,
-            height: 1,
-            padding: 0,
-            margin: -1,
-            overflow: 'hidden',
-            clip: 'rect(0, 0, 0, 0)',
-            whiteSpace: 'nowrap',
-            border: 0,
-          }}
-        >
+        {activeTab === 'ring' && (
+        <section aria-label="서비스 소개" className={styles.intro}>
           <h1>베트남어 번역기 CoreRing — 한국어 베트남어 무료 번역</h1>
           <p>
             CoreRing(코어링)은 한국어와 베트남어를 양방향으로 번역하는 <b>무료 베트남어 번역기</b>입니다.
@@ -810,14 +798,19 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
             <b>베트남 사투리·방언 번역</b>과 한국어 사투리 표현까지 반영해 의미를 함께 알려줍니다.
             회원가입 없이 누구나 바로 사용할 수 있습니다.
           </p>
+          <h2>코어링이 다른 점</h2>
+          <ul>
+            <li><b>사투리까지 번역</b> — 베트남 남부·중부·북부 표현과 한국어 사투리를 구분해 지역별 뉘앙스 차이를 알려줘요. 예: 남부에서는 chào 만으로도 자연스러운 인사예요.</li>
+            <li><b>위험지수바</b> — 번역 문장이 상대에게 오해를 살 수 있는지 위험도를 막대로 보여주고, 더 부드러운 표현을 제안해요.</li>
+            <li><b>학습 모달</b> — 번역 결과에서 단어를 눌러 뜻과 쓰임을 확인하고, 자주 쓰는 표현은 CorePhrase에 저장해 익혀요.</li>
+            <li><b>음성 입력과 자동완성</b> — 한국어·베트남어 음성 입력 전환과 성조 입력 자동완성으로 빠르게 써요.</li>
+            <li><b>KIIP 연습</b> — 사회통합프로그램(KIIP) 연습 탭에서 한국어 학습까지 함께 할 수 있어요.</li>
+          </ul>
           <h2>한국어 베트남어 번역, 이렇게 사용하세요</h2>
           <ul>
             <li>한국어로 쓰면 베트남어로, 베트남어로 쓰면 한국어로 즉시 번역</li>
-            <li>베트남어 인사말과 일상 표현을 자연스러운 현지 표현으로 번역 (예: 남부에서는 chào 만으로도 자연스러운 인사)</li>
-            <li>사투리·방언 표현까지 함께 번역해 지역별 뉘앙스 차이 확인</li>
             <li>채팅방을 만들면 한국어·베트남어 대화가 자동 번역되어 친구, 가족과 공유</li>
-            <li>자주 쓰는 베트남어 인사·표현을 CorePhrase로 저장해서 학습</li>
-            <li>사회통합프로그램 KIIP 연습으로 한국어 학습까지 함께</li>
+            <li>베트남어 인사말과 일상 표현을 자연스러운 현지 표현으로 번역</li>
           </ul>
           <h2>자주 묻는 질문</h2>
           {FAQ_ITEMS.map((item) => (
@@ -827,7 +820,11 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
               {item.answer}
             </p>
           ))}
+          <p>
+            <a href="/about">코어링 소개 더 보기</a>
+          </p>
         </section>
+        )}
       </div>
 
       {activeTab === 'ring' && (
