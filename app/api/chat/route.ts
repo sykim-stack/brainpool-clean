@@ -357,7 +357,9 @@ export async function POST(request: NextRequest) {
 
     // ── create ──
     if (action === 'create') {
-      const { title, createdBy, tags, maxParticipants, isPublic = true } = body;
+      const { title, createdBy, tags, maxParticipants } = body;
+      // 공개는 명시적으로 true일 때만 (fail closed)
+      const isPublic = body.isPublic === true;
       const nickname = normalizeNickname(body.nickname);
       if (!title) return NextResponse.json({ payload: null, _error: 'title required', traceId }, { status: 400 });
       const { ChatRoomEngine } = await import('@/brain-engine/engines/chat/room.js');
