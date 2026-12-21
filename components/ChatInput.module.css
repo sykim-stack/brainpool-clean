@@ -13,8 +13,8 @@
   overflow: hidden;
 }
 
-/* 자동완성 추천 줄: 입력 중에만 언어 칩 줄 위에 임시로 생긴다.
-   왼쪽 CoreNull/MindWorld 자리와 오른쪽 언어 칩 자리를 차지하지 않는다. */
+/* 자동완성 추천 줄: 입력 중에만 바로가기/언어 칩 줄 위에 임시로 생긴다.
+   일반 흐름(flex column)에 있어 아래 줄과 겹치지 않고, 입력 폼 너비를 줄이지 않는다. */
 .suggestRow {
   display: flex;
   align-items: center;
@@ -84,9 +84,46 @@
 .langRow {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 6px;
   width: 100%;
+  min-width: 0;
   min-height: 24px;
+  box-sizing: border-box;
+}
+
+.shortcutGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.shortcutBtn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-muted, var(--color-text));
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: var(--transition-fast);
+}
+
+.shortcutBtn:hover,
+.shortcutBtn:active {
+  background: var(--color-surface);
 }
 
 .inputRow {

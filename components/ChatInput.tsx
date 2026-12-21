@@ -26,6 +26,13 @@ interface TokenContext {
 const SILENCE_TIMEOUT_MS = 5000;
 const VOICE_LANG_KEY = 'cr_voice_lang';
 const SUGGEST_DEBOUNCE_MS = 200;
+const CORENULL_BASE_URL = process.env.NEXT_PUBLIC_CORENULL_URL || 'https://corenull.vercel.app';
+
+// 입력 폼 위 왼쪽 바로가기. 기억조각은 CoreNull 안의 마인드월드 방이다(HajunAI 아님).
+const SHORTCUTS = [
+  { label: '🏡 코어널', path: '/yard', ariaLabel: '코어널 마당으로 이동' },
+  { label: '🌌 기억조각', path: '/me/mindworld?from=corering', ariaLabel: '기억조각 마인드월드로 이동' },
+] as const;
 
 type VoiceLang = 'ko-KR' | 'vi-VN';
 
@@ -78,6 +85,10 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
   const [suggestToken, setSuggestToken] = useState<TokenContext | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [voiceLang, setVoiceLang] = useState<VoiceLang>('ko-KR');
+  // 공유 세션(corehub_session 쿠키)이 있을 때만 handoff ticket으로 이동한다.
+  // 없으면 아래 <a>의 일반 링크로 그대로 간다(로그인리스 owner_key는 origin별).
+  const [hasSession, setHasSession] = useState(false);
+  const [shortcutBusy, setShortcutBusy] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recognitionRef = useRef<any>(null);
@@ -94,6 +105,59 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
   useEffect(() => {
     setVoiceLang(loadVoiceLang());
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/auth/handoffs/corenull', {
+      cache: 'no-store',
+      credentials: 'include',
+      headers: { 'x-owner-key': localStorage.getItem('corenull_owner_key') || '' },
+    })
+      .then((res) => res.json().catch(() => null))
+      .then((result) => {
+        if (!cancelled) setHasSession(result?.data?.authenticated === true);
+      })
+      .catch(() => {
+        if (!cancelled) setHasSession(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 세션이 있으면 ticket을 발급받아 목적지(next)를 실어 handoff로 보내고,
+  // 발급이 실패하면 일반 링크 목적지로 폴백한다. 세션이 없으면 링크 기본 동작.
+  const handleShortcutClick = async (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    path: string,
+  ) => {
+    if (!hasSession || shortcutBusy) return;
+    event.preventDefault();
+    setShortcutBusy(path);
+    const plainUrl = new URL(path, CORENULL_BASE_URL).toString();
+    try {
+      const response = await fetch('/api/auth/handoffs/corenull', {
+        method: 'POST',
+        cache: 'no-store',
+        credentials: 'include',
+        headers: { 'x-owner-key': localStorage.getItem('corenull_owner_key') || '' },
+      });
+      const result = await response.json().catch(() => null);
+      const ticket = result?.data?.ticket;
+      if (!response.ok || typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) {
+        throw new Error('handoff_issue_failed');
+      }
+      const destination = new URL('/auth/handoff', CORENULL_BASE_URL);
+      if (destination.protocol !== 'https:' && destination.hostname !== 'localhost') {
+        throw new Error('handoff_https_required');
+      }
+      destination.searchParams.set('next', path);
+      destination.hash = new URLSearchParams({ ticket }).toString();
+      window.location.assign(destination.toString());
+    } catch {
+      window.location.assign(plainUrl);
+    }
+  };
 
   // 자동완성: 입력 중 마지막 토큰으로 200ms 디바운스 조회한다.
   // 추천 줄은 입력 중에만 언어 칩 줄 위에 임시로 생겨,
@@ -329,6 +393,20 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
         </div>
       )}
       <div className={styles.langRow}>
+        <nav className={styles.shortcutGroup} aria-label="코어널 바로가기">
+          {SHORTCUTS.map((shortcut) => (
+            <a
+              key={shortcut.path}
+              href={new URL(shortcut.path, CORENULL_BASE_URL).toString()}
+              className={styles.shortcutBtn}
+              aria-label={shortcut.ariaLabel}
+              aria-busy={shortcutBusy === shortcut.path}
+              onClick={(event) => void handleShortcutClick(event, shortcut.path)}
+            >
+              {shortcutBusy === shortcut.path ? '연결 중…' : shortcut.label}
+            </a>
+          ))}
+        </nav>
         <button
           onClick={toggleVoiceLang}
           className={styles.voiceLangBtn}
