@@ -660,7 +660,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
         }}
         onJoinCode={handleJoinByCode}
         onDelete={handleDeleteRoom}
-        onCreate={(title) => {
+        onCreate={(title, isPublic) => {
           ensureNickname(async () => {
           const res = await fetch('/api/chat', {
             method: 'POST',
@@ -672,7 +672,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
               title,
               createdBy: deviceId,
               nickname: readNickname() || undefined,
-              isPublic: true,
+              isPublic: isPublic === true,
             }),
           }).catch(() => null);
           const data = res ? await res.json().catch(() => null) : null;
