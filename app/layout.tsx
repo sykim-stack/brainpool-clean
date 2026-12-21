@@ -7,7 +7,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
-  themeColor: '#0a0a0a',
+  themeColor: '#111629',
 };
 
 const TITLE = '베트남어 번역기 CoreRing — 한국어 베트남어 무료 번역·사투리 지원';
