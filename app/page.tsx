@@ -789,8 +789,21 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
           </>
         )}
 
-        {activeTab === 'ring' && (
-        <section aria-label="서비스 소개" className={styles.intro}>
+        {/* 검색용 소개 문서 — 사용자에게 노출하지 않음 (sr-only) */}
+        <section
+          aria-label="서비스 소개"
+          style={{
+            position: 'absolute',
+            width: 1,
+            height: 1,
+            padding: 0,
+            margin: -1,
+            overflow: 'hidden',
+            clip: 'rect(0, 0, 0, 0)',
+            whiteSpace: 'nowrap',
+            border: 0,
+          }}
+        >
           <h1>베트남어 번역기 CoreRing — 한국어 베트남어 무료 번역</h1>
           <p>
             CoreRing(코어링)은 한국어와 베트남어를 양방향으로 번역하는 <b>무료 베트남어 번역기</b>입니다.
@@ -820,11 +833,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
               {item.answer}
             </p>
           ))}
-          <p>
-            <a href="/about">코어링 소개 더 보기</a>
-          </p>
         </section>
-        )}
       </div>
 
       {activeTab === 'ring' && (
