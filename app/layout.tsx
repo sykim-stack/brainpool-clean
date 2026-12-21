@@ -44,9 +44,11 @@ export const metadata: Metadata = {
     siteName: 'CoreRing',
     locale: 'ko_KR',
     type: 'website',
+    images: [{ url: '/icons/icon-512.png', width: 512, height: 512, alt: 'CoreRing 코어링 베트남어 번역기' }],
   },
   twitter: {
-    card: 'summary',
+    card: 'summary_large_image',
+    images: ['/icons/icon-512.png'],
     title: TITLE,
     description: DESCRIPTION,
   },

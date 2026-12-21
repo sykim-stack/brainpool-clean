@@ -5,6 +5,7 @@ import { BASE_URL } from '@/lib/seo/shared';
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticEntries: MetadataRoute.Sitemap = [
       { url: BASE_URL, changeFrequency: 'daily', priority: 1 },
+      { url: `${BASE_URL}/about`, changeFrequency: 'weekly', priority: 0.8 },
     ];
 
   const supabase = getSupabase();
