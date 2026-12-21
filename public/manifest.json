@@ -5,8 +5,8 @@
   "description": "한국어-베트남어 번역 학습기",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0a0a0a",
-  "theme_color": "#0a0a0a",
+  "background_color": "#111629",
+  "theme_color": "#111629",
   "orientation": "portrait",
   "screenshots": [
     {
