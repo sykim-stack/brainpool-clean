@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSupabase } from '@/lib/supabase';
-import { resolveOwnerByAuthUserId } from '@/lib/identity/resolveOwnerFromAuthUserId';
+import { claimDeviceRooms, claimOrCreateOwner } from '@/lib/identity/resolveOwnerFromAuthUserId';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +16,7 @@ const COREHUB_API_URL = coreHubBaseUrl();
 export async function POST(request: Request) {
   const traceId = crypto.randomUUID();
 
-  let body: { ticket?: unknown };
+  let body: { ticket?: unknown; owner_key?: unknown; device_id?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -72,14 +72,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ _error: 'owner_mapping_unavailable', traceId }, { status: 503 });
   }
 
-  const resolved = await resolveOwnerByAuthUserId(supabase, handoff.auth_user_id);
+  const resolved = await claimOrCreateOwner(supabase, handoff.auth_user_id, body?.owner_key);
   if (!resolved.ok) {
-    const status = resolved.error === 'owner_link_required' ? 409 : 503;
+    const status = 503;
     return NextResponse.json({ _error: resolved.error, traceId }, { status });
   }
 
+  // Device-possession claim: rooms this device created follow the owner.
+  const claimedRooms = await claimDeviceRooms(supabase, body?.device_id, resolved.ownerKey);
+
   const response = NextResponse.json(
-    { data: { owner_key: resolved.ownerKey }, traceId },
+    { data: { owner_key: resolved.ownerKey, claimed_rooms: claimedRooms }, traceId },
     {
       status: 200,
       headers: {

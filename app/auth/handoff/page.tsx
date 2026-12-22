@@ -30,16 +30,18 @@ export default function CoreRingHandoffPage() {
       method: 'POST',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ticket }),
+      body: JSON.stringify({
+        ticket,
+        owner_key: localStorage.getItem(OWNER_KEY) || undefined,
+        device_id:
+          localStorage.getItem('corering_device_id') ||
+          localStorage.getItem('deviceId') ||
+          undefined,
+      }),
     })
       .then(async (response) => {
         const result = await response.json().catch(() => null);
         if (!response.ok || !result?.data?.owner_key) {
-          if (result?._error === 'owner_link_required') {
-            throw new Error(
-              '이 인증 사용자와 연결된 기존 Owner가 없어 연결을 거부했습니다. 새 Owner 생성이나 기존 데이터를 자동 병합하지 않았습니다.',
-            );
-          }
           throw new Error(
             '인증 전달에 실패했거나 ticket이 만료·사용되었습니다. 이전 Core에서 다시 시작해 주세요.',
           );
