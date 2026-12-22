@@ -34,6 +34,19 @@ const SHORTCUTS = [
   { label: '🌌 기억조각', path: '/me/mindworld?from=corering', ariaLabel: '기억조각 마인드월드로 이동' },
 ] as const;
 
+// 로그인리스 오너 키: 없으면 만들어 저장한다(app/page.tsx 첫 사용 발급과 같은 키).
+function ensureOwnerKey(): string {
+  try {
+    const existing = localStorage.getItem('corenull_owner_key')?.trim() || '';
+    if (existing) return existing;
+    const fresh = crypto.randomUUID();
+    localStorage.setItem('corenull_owner_key', fresh);
+    return fresh;
+  } catch {
+    return '';
+  }
+}
+
 type VoiceLang = 'ko-KR' | 'vi-VN';
 
 function loadVoiceLang(): VoiceLang {
@@ -85,9 +98,6 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
   const [suggestToken, setSuggestToken] = useState<TokenContext | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [voiceLang, setVoiceLang] = useState<VoiceLang>('ko-KR');
-  // 공유 세션(corehub_session 쿠키)이 있을 때만 handoff ticket으로 이동한다.
-  // 없으면 아래 <a>의 일반 링크로 그대로 간다(로그인리스 owner_key는 origin별).
-  const [hasSession, setHasSession] = useState(false);
   const [shortcutBusy, setShortcutBusy] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -106,33 +116,16 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
     setVoiceLang(loadVoiceLang());
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/auth/handoffs/corenull', {
-      cache: 'no-store',
-      credentials: 'include',
-      headers: { 'x-owner-key': localStorage.getItem('corenull_owner_key') || '' },
-    })
-      .then((res) => res.json().catch(() => null))
-      .then((result) => {
-        if (!cancelled) setHasSession(result?.data?.authenticated === true);
-      })
-      .catch(() => {
-        if (!cancelled) setHasSession(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // 세션이 있으면 ticket을 발급받아 목적지(next)를 실어 handoff로 보내고,
-  // 발급이 실패하면 일반 링크 목적지로 폴백한다. 세션이 없으면 링크 기본 동작.
+  // 로그인 여부와 상관없이 항상 ticket 연결을 시도한다(세션이 있으면 인증
+  // handoff, 없으면 로그인리스 link ticket). 발급이 실패하면 일반 링크로 폴백.
   const handleShortcutClick = async (
     event: React.MouseEvent<HTMLAnchorElement>,
     path: string,
   ) => {
-    if (!hasSession || shortcutBusy) return;
+    // 새 탭 열기 등 수정 클릭은 링크 기본 동작을 존중한다.
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
+    if (shortcutBusy) return;
     setShortcutBusy(path);
     const plainUrl = new URL(path, CORENULL_BASE_URL).toString();
     try {
@@ -140,7 +133,7 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
         method: 'POST',
         cache: 'no-store',
         credentials: 'include',
-        headers: { 'x-owner-key': localStorage.getItem('corenull_owner_key') || '' },
+        headers: { 'x-owner-key': ensureOwnerKey() },
       });
       const result = await response.json().catch(() => null);
       const ticket = result?.data?.ticket;

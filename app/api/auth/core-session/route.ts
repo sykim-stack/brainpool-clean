@@ -13,6 +13,9 @@ function coreHubBaseUrl(): string {
 }
 const COREHUB_API_URL = coreHubBaseUrl();
 
+const OWNER_KEY_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export async function POST(request: Request) {
   const traceId = crypto.randomUUID();
 
@@ -30,6 +33,69 @@ export async function POST(request: Request) {
 
   if (!COREHUB_API_URL) {
     return NextResponse.json({ _error: 'corehub_url_not_configured', traceId }, { status: 503 });
+  }
+
+  // 로그인리스 link ticket을 먼저 교환한다. 현재 오너 키가 다르면 alias로
+  // 연결되고 기록은 합쳐지지 않으며, 들어온 오너가 primary가 된다.
+  // link ticket이 아니면(401) 기존 인증 handoff 흐름으로 그대로 넘어간다.
+  const currentOwnerKey =
+    typeof body?.owner_key === 'string' && OWNER_KEY_PATTERN.test(body.owner_key.trim())
+      ? body.owner_key.trim()
+      : '';
+  let linkResponse: Response;
+  try {
+    linkResponse = await fetch(`${COREHUB_API_URL}/api/auth/link-tickets/exchange`, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        ticket,
+        audience: 'corering',
+        ...(currentOwnerKey ? { current_owner_key: currentOwnerKey } : {}),
+      }),
+    });
+  } catch {
+    return NextResponse.json({ _error: 'corehub_unavailable', traceId }, { status: 503 });
+  }
+
+  if (linkResponse.ok) {
+    const link = await linkResponse.json().catch(() => null);
+    const primaryOwnerKey =
+      typeof link?.data?.owner_key === 'string' && OWNER_KEY_PATTERN.test(link.data.owner_key.trim())
+        ? link.data.owner_key.trim()
+        : '';
+    if (!primaryOwnerKey) {
+      return NextResponse.json({ _error: 'link_exchange_failed', traceId }, { status: 503 });
+    }
+    const linkedAlias =
+      typeof link?.data?.linked_alias === 'string' && link.data.linked_alias.trim()
+        ? link.data.linked_alias.trim()
+        : null;
+    // ticket은 이미 소비됐으므로 방 연결은 best-effort로 두고 오너 키를 돌려준다.
+    // 세션 쿠키는 발급하지 않는다(로그인리스 연결).
+    const supabase = getSupabase();
+    const claimedRooms = supabase
+      ? await claimDeviceRooms(supabase, body?.device_id, primaryOwnerKey)
+      : 0;
+    return NextResponse.json(
+      {
+        data: { owner_key: primaryOwnerKey, linked_alias: linkedAlias, claimed_rooms: claimedRooms },
+        traceId,
+      },
+      {
+        status: 200,
+        headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' },
+      },
+    );
+  }
+
+  if (linkResponse.status !== 401) {
+    const linkError = await linkResponse.json().catch(() => null);
+    const status = linkResponse.status === 400 ? 400 : 503;
+    return NextResponse.json(
+      { _error: linkError?._error || linkError?.error || 'link_exchange_failed', traceId },
+      { status },
+    );
   }
 
   let exchangeResponse: Response;

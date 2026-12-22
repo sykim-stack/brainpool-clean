@@ -12,7 +12,7 @@ function setOwnerKey(ownerKey: string) {
 
 export default function CoreRingHandoffPage() {
   const started = useRef(false);
-  const [message, setMessage] = useState('인증을 확인하고 있어요…');
+  const [message, setMessage] = useState('연결을 확인하고 있어요…');
 
   useEffect(() => {
     if (started.current) return;
@@ -22,7 +22,7 @@ export default function CoreRingHandoffPage() {
     window.history.replaceState(null, '', window.location.pathname);
 
     if (!ticket) {
-      setMessage('인증 전달 정보가 없거나 이미 만료되었습니다. 이전 Core에서 다시 시작해 주세요.');
+      setMessage('연결 정보가 없거나 이미 만료됐어요. 이전 앱에서 다시 시작해 주세요.');
       return;
     }
 
@@ -43,15 +43,15 @@ export default function CoreRingHandoffPage() {
         const result = await response.json().catch(() => null);
         if (!response.ok || !result?.data?.owner_key) {
           throw new Error(
-            '인증 전달에 실패했거나 ticket이 만료·사용되었습니다. 이전 Core에서 다시 시작해 주세요.',
+            '연결에 실패했거나 연결 정보가 만료·사용됐어요. 이전 앱에서 다시 시작해 주세요.',
           );
         }
         setOwnerKey(result.data.owner_key);
-        setMessage('기존 Owner 연결을 확인했습니다. CoreRing으로 이동합니다…');
+        setMessage('같은 사람으로 연결됐어요. CoreRing으로 이동합니다…');
         window.location.replace('/');
       })
       .catch((error: unknown) =>
-        setMessage(error instanceof Error ? error.message : '인증 전달에 실패했습니다.'),
+        setMessage(error instanceof Error ? error.message : '연결에 실패했어요.'),
       );
   }, []);
 
@@ -76,7 +76,7 @@ export default function CoreRingHandoffPage() {
           textAlign: 'center',
         }}
       >
-        <h1 style={{ marginTop: 0, fontSize: 20 }}>CoreRing 인증 연결</h1>
+        <h1 style={{ marginTop: 0, fontSize: 20 }}>CoreRing 연결</h1>
         <p role="status" style={{ lineHeight: 1.6, color: '#8B949E' }}>
           {message}
         </p>
