@@ -14,7 +14,7 @@ export interface RoomAccessResult {
 }
 
 function principalIdentifiers(principal: Principal): string[] {
-  return [principal.id, principal.deviceId, principal.userId].filter(
+  return [principal.id, principal.deviceId, principal.userId, principal.ownerKey].filter(
     (value): value is string => Boolean(value),
   );
 }
@@ -58,11 +58,21 @@ export async function assertRoomMember(
   };
 
   if (access === 'owner') {
-    return {
-      allowed: isOwner,
-      code: isOwner ? 'OK' : 'FORBIDDEN',
-      room: roomMeta,
-    };
+    if (isOwner) return { allowed: true, code: 'OK', room: roomMeta };
+    // Claimed rooms: owner participant row keyed by owner_key (login claim)
+    // counts as ownership on a new device.
+    if (principal.ownerKey) {
+      const { data: claimed } = await db
+        .from('chat_participants')
+        .select('id')
+        .eq('room_id', roomId)
+        .eq('user_id', principal.ownerKey)
+        .eq('role', 'owner')
+        .limit(1)
+        .maybeSingle();
+      if (claimed) return { allowed: true, code: 'OK', room: roomMeta };
+    }
+    return { allowed: false, code: 'FORBIDDEN', room: roomMeta };
   }
 
   // Owner always allowed for read/write
