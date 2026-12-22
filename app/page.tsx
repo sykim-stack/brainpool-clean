@@ -86,6 +86,21 @@ function readOwnerKey(): string {
   return localStorage.getItem(OWNER_KEY)?.trim() || '';
 }
 
+// 로그인리스 오너 발급: CoreNull과 같은 키(corenull_owner_key)를 첫 사용 때
+// 만들어 저장한다. 이 키가 facts/opportunities의 owner로 공유돼, 로그인 없이도
+// CoreRing 사용이 같은 사람으로 이어진다.
+function ensureOwnerKey(): string {
+  const existing = readOwnerKey();
+  if (existing) return existing;
+  const fresh = crypto.randomUUID();
+  try {
+    localStorage.setItem(OWNER_KEY, fresh);
+  } catch {
+    // 저장 불가 환경에서는 이번 화면에서만 쓰는 키로 둔다.
+  }
+  return fresh;
+}
+
 function authHeaders(deviceId: string, extra?: Record<string, string>): Record<string, string> {
   const headers: Record<string, string> = {
     'x-device-id': deviceId,
@@ -191,6 +206,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [opportunities, setOpportunities] = useState<OpportunityItem[]>([]);
   const dismissedOppRef = useRef<Set<string>>(new Set());
+  const claimedDeviceRef = useRef(false);
 
   const saveMyRoom = (room: Room) => {
     setMyRooms((prev) => {
@@ -224,9 +240,26 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
   }, [messages]);
 
   useEffect(() => {
+    ensureOwnerKey();
     setDeviceId(readOrCreateDeviceId());
     setNickname(readNickname());
   }, []);
+
+  // 기기가 만든 방을 오너에게 연결한다(멱등). deviceId+owner가 준비되면 한 번만.
+  useEffect(() => {
+    if (!deviceId || claimedDeviceRef.current) return;
+    const ownerKey = ensureOwnerKey();
+    if (!ownerKey) return;
+    claimedDeviceRef.current = true;
+    fetch('/api/identity/claim-device', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'x-owner-key': ownerKey },
+      body: JSON.stringify({ device_id: deviceId }),
+    }).catch(() => {
+      // 연결 실패해도 번역 흐름은 막지 않는다. 다음 방문 때 다시 시도된다.
+    });
+  }, [deviceId]);
 
   // 방 생성/입장 게이트: 닉네임이 없으면 모달을 먼저 띄우고, 확인 후 원래 동작을 이어간다.
   const ensureNickname = useCallback((action: () => void) => {
