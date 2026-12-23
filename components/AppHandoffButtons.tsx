@@ -1,8 +1,7 @@
 'use client';
 
-// CoreRing → CoreNull/HajunAI handoff 발급 버튼 (brainpool-corenull PR #40 패턴 복제).
-// CoreNull 버튼은 로그인 여부와 상관없이 항상 표시하고 ticket 연결을 시도한다
-// (세션이 있으면 인증 handoff, 없으면 로그인리스 link ticket; 실패하면 일반 링크).
+// CoreRing → HajunAI handoff 발급 버튼.
+// CoreNull 바로가기는 번역폼 위 🏡코어널 하나로 충분해서 상단 중복 바는 제거했다.
 // HajunAI는 기존대로 세션+허용 목록일 때만 보인다. 쿠키가 httpOnly라 서버 확인
 // 경로(GET)로 세션·허용 여부를 확인한다.
 // 자기 서버 프록시(/api/auth/handoffs/<target>)가 쿠키로 CoreHub에서 ticket을
@@ -15,31 +14,12 @@ type Target = 'corenull' | 'hajunai';
 
 const TARGETS: { target: Target; label: string; icon: string; baseUrl: string }[] = [
   {
-    target: 'corenull',
-    label: 'CoreNull 열기',
-    icon: '🌐',
-    baseUrl: process.env.NEXT_PUBLIC_CORENULL_URL || 'https://corenull.vercel.app',
-  },
-  {
     target: 'hajunai',
     label: 'HajunAI 열기',
     icon: '🤖',
     baseUrl: process.env.NEXT_PUBLIC_HAJUNAI_URL || 'https://hajuncore-app.vercel.app',
   },
 ];
-
-// 로그인리스 오너 키: 없으면 만들어 저장한다(app/page.tsx 첫 사용 발급과 같은 키).
-function ensureOwnerKey(): string {
-  try {
-    const existing = localStorage.getItem('corenull_owner_key')?.trim() || '';
-    if (existing) return existing;
-    const fresh = crypto.randomUUID();
-    localStorage.setItem('corenull_owner_key', fresh);
-    return fresh;
-  } catch {
-    return '';
-  }
-}
 
 export default function AppHandoffButtons() {
   const [hasSession, setHasSession] = useState(false);
@@ -80,10 +60,7 @@ export default function AppHandoffButtons() {
         cache: 'no-store',
         credentials: 'include',
         headers: {
-          'x-owner-key':
-            target === 'corenull'
-              ? ensureOwnerKey()
-              : localStorage.getItem('corenull_owner_key') || '',
+          'x-owner-key': localStorage.getItem('corenull_owner_key') || '',
         },
       });
       const result = await response.json().catch(() => null);
@@ -104,15 +81,12 @@ export default function AppHandoffButtons() {
       destination.hash = new URLSearchParams({ ticket }).toString();
       window.location.assign(destination.toString());
     } catch (e) {
-      if (target === 'corenull') {
-        // ticket 연결이 안 되면 일반 링크로라도 이동한다.
-        window.location.assign(baseUrl);
-        return;
-      }
       setError(e instanceof Error ? e.message : '연결에 실패했어요.');
       setBusy(null);
     }
   };
+
+  if (!hasSession || !hajunaiVisible) return null;
 
   return (
     <div style={{ padding: '8px 16px 0' }}>
@@ -120,7 +94,7 @@ export default function AppHandoffButtons() {
         <span style={{ fontSize: 12, color: 'var(--color-text-muted, #888)', whiteSpace: 'nowrap' }}>
           🔗 다른 앱으로 연결
         </span>
-        {TARGETS.filter((t) => t.target !== 'hajunai' || (hasSession && hajunaiVisible)).map(({ target, label, icon, baseUrl }) => (
+        {TARGETS.map(({ target, label, icon, baseUrl }) => (
           <button
             key={target}
             type="button"
