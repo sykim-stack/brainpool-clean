@@ -2,6 +2,12 @@
 import { useState, useRef, useEffect } from 'react';
 import styles from './ChatInput.module.css';
 import { getUiLocale } from '../lib/locale';
+import {
+  applyVoiceResults,
+  createVoiceTranscriptState,
+  getVoiceTranscript,
+  type VoiceTranscriptState,
+} from '../lib/voiceTranscript';
 
 interface ChatInputProps {
   onSend: (text: string) => void;
@@ -102,7 +108,11 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recognitionRef = useRef<any>(null);
-  const transcriptRef = useRef<string>('');
+  const voiceStateRef = useRef<VoiceTranscriptState>(createVoiceTranscriptState());
+  const voiceBaseTextRef = useRef('');
+  const voiceSessionRef = useRef(0);
+  const voiceActiveRef = useRef(false);
+  const voiceFinalizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 음성 인식 결과를 넣은 직후에는 자동완성을 띄우지 않는다.
   // 다음 수동 입력부터 다시 조회한다.
@@ -220,6 +230,22 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
 
   const handleSend = () => {
     if (!text.trim()) return;
+    if (voiceActiveRef.current) {
+      // 미리보기 상태로 전송하면 늦게 온 음성 결과가 입력창에 다시 붙지 않게
+      // 현재 세션을 무효화하고 인식을 멈춘다.
+      voiceSessionRef.current += 1;
+      voiceActiveRef.current = false;
+      recordingGuardRef.current = false;
+      setIsRecording(false);
+      clearSilenceTimer();
+      if (voiceFinalizeTimerRef.current) {
+        clearTimeout(voiceFinalizeTimerRef.current);
+        voiceFinalizeTimerRef.current = null;
+      }
+      try { recognitionRef.current?.stop(); } catch (e) {}
+      voiceStateRef.current = createVoiceTranscriptState();
+      voiceBaseTextRef.current = '';
+    }
     onSend(text.trim());
     setText('');
     setCursor(0);
@@ -275,15 +301,40 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
     }
   };
 
-  // 인식 결과를 바로 전송하지 않고 입력창에 넣어 확인 후 보내게 한다.
-  // (오인식된 문장이 그대로 방에 올라가는 것을 막기 위함)
-  const putTranscriptInInput = () => {
-    const transcript = transcriptRef.current.trim();
-    transcriptRef.current = '';
-    if (!transcript) return;
+  const joinVoiceText = (transcript: string) => {
+    const base = voiceBaseTextRef.current.trim();
+    const voice = transcript.trim();
+    return base && voice ? `${base} ${voice}` : base || voice;
+  };
+
+  // interim/final 모두 누적하지 않고 최신 인식본으로 입력창 미리보기를 교체한다.
+  // 원래 써둔 텍스트는 voiceBaseTextRef에 따로 보존한다.
+  const updateVoicePreview = (sessionId: number) => {
+    if (!voiceActiveRef.current || voiceSessionRef.current !== sessionId) return;
+    const nextText = joinVoiceText(getVoiceTranscript(voiceStateRef.current, true));
     suppressSuggestRef.current = true;
     clearSuggestions();
-    setText((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+    setText(nextText);
+    setCursor(nextText.length);
+  };
+
+  // 인식 결과를 바로 전송하지 않고 입력창에 넣어 확인 후 보내게 한다.
+  // (오인식된 문장이 그대로 방에 올라가는 것을 막기 위함)
+  const putTranscriptInInput = (sessionId: number) => {
+    if (!voiceActiveRef.current || voiceSessionRef.current !== sessionId) return;
+    voiceActiveRef.current = false;
+    if (voiceFinalizeTimerRef.current) {
+      clearTimeout(voiceFinalizeTimerRef.current);
+      voiceFinalizeTimerRef.current = null;
+    }
+    const transcript = getVoiceTranscript(voiceStateRef.current, true);
+    const nextText = joinVoiceText(transcript);
+    voiceStateRef.current = createVoiceTranscriptState();
+    voiceBaseTextRef.current = '';
+    suppressSuggestRef.current = true;
+    clearSuggestions();
+    setText(nextText);
+    setCursor(nextText.length);
     inputRef.current?.focus();
   };
 
@@ -299,12 +350,24 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
     if (recordingGuardRef.current) return;
     recordingGuardRef.current = true;
 
+    const sessionId = voiceSessionRef.current + 1;
+    voiceSessionRef.current = sessionId;
+    voiceActiveRef.current = true;
+    voiceStateRef.current = createVoiceTranscriptState();
+    voiceBaseTextRef.current = text;
+    if (voiceFinalizeTimerRef.current) {
+      clearTimeout(voiceFinalizeTimerRef.current);
+      voiceFinalizeTimerRef.current = null;
+    }
+
     try {
-      transcriptRef.current = '';
       const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
       if (!SpeechRecognition) {
         alert('이 브라우저는 음성 인식을 지원하지 않습니다.');
         recordingGuardRef.current = false;
+        voiceActiveRef.current = false;
+        voiceStateRef.current = createVoiceTranscriptState();
+        voiceBaseTextRef.current = '';
         return;
       }
       const rec = new SpeechRecognition();
@@ -312,43 +375,68 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
       rec.continuous = true;
       rec.interimResults = true;
       rec.onresult = (e: any) => {
-        let final = '';
-        for (let i = 0; i < e.results.length; i++) {
-          if (e.results[i].isFinal) final += e.results[i][0].transcript;
+        if (!voiceActiveRef.current || voiceSessionRef.current !== sessionId) return;
+        // 이미 처리한 결과를 매 이벤트마다 처음부터 다시 합치지 않는다.
+        // Android Chrome의 누적 final 교체는 applyVoiceResults가 맡는다.
+        const startIndex = typeof e.resultIndex === 'number' ? e.resultIndex : 0;
+        const results = [];
+        for (let i = startIndex; i < e.results.length; i++) {
+          results.push({
+            transcript: e.results[i][0]?.transcript || '',
+            isFinal: Boolean(e.results[i].isFinal),
+          });
         }
-        if (final) transcriptRef.current = final;
+        voiceStateRef.current = applyVoiceResults(voiceStateRef.current, results);
+        updateVoicePreview(sessionId);
         // 말이 계속 들어오는 동안은 무음 타이머를 계속 뒤로 미룸
-        resetSilenceTimer();
+        if (recordingGuardRef.current) resetSilenceTimer();
       };
       rec.onerror = (e: any) => {
+        if (voiceSessionRef.current !== sessionId) return;
         console.warn('[STT] 오류:', e.error);
         // iOS 등에서 stop 이벤트 없이 인식이 끊기는 경우
         // 가드/상태가 영구히 "녹음 중"으로 남지 않도록 강제 해제
         clearSilenceTimer();
         recordingGuardRef.current = false;
         setIsRecording(false);
-        putTranscriptInInput();
+        putTranscriptInInput(sessionId);
       };
-      rec.start();
+      rec.onend = () => {
+        if (voiceSessionRef.current !== sessionId || !voiceActiveRef.current) return;
+        // 수동 종료는 늦게 도착하는 final을 받도록 stopRecording의
+        // 500ms 확정 타이머가 마무리한다.
+        if (!recordingGuardRef.current) return;
+        clearSilenceTimer();
+        recordingGuardRef.current = false;
+        setIsRecording(false);
+        putTranscriptInInput(sessionId);
+      };
       recognitionRef.current = rec;
+      rec.start();
       setIsRecording(true);
       // 녹음 시작 직후에도 무음 타이머를 걸어둠 (탭만 하고 아예 말을 안 하는 경우 대비)
       resetSilenceTimer();
     } catch (e) {
       console.warn('음성 인식 실패:', e);
       recordingGuardRef.current = false;
+      voiceActiveRef.current = false;
+      voiceStateRef.current = createVoiceTranscriptState();
+      voiceBaseTextRef.current = '';
+      setIsRecording(false);
     }
   };
 
   const stopRecording = () => {
     if (!recordingGuardRef.current) return;
     recordingGuardRef.current = false;
+    const sessionId = voiceSessionRef.current;
 
     clearSilenceTimer();
     setIsRecording(false);
     try { recognitionRef.current?.stop(); } catch (e) {}
-    setTimeout(() => {
-      putTranscriptInInput();
+    if (voiceFinalizeTimerRef.current) clearTimeout(voiceFinalizeTimerRef.current);
+    voiceFinalizeTimerRef.current = setTimeout(() => {
+      putTranscriptInInput(sessionId);
     }, 500);
   };
 
@@ -423,6 +511,7 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
         placeholder="메시지를 입력하세요..."
         className={styles.textarea}
         rows={1}
+        readOnly={isRecording}
       />
       <button
         onClick={handleMicTap}
