@@ -16,7 +16,7 @@ const DESCRIPTION =
 
 export const metadata: Metadata = {
   manifest: '/manifest.json',
-  metadataBase: new URL('https://corering.vercel.app'),
+  metadataBase: new URL('https://corering.meesomall.co.kr'),
   title: TITLE,
   description: DESCRIPTION,
   keywords: [
@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     'CoreRing',
     '코어링',
   ],
-  alternates: { canonical: 'https://corering.vercel.app' },
+  alternates: { canonical: 'https://corering.meesomall.co.kr' },
   robots: {
     index: true,
     follow: true,
@@ -40,9 +40,10 @@ export const metadata: Metadata = {
   openGraph: {
     title: TITLE,
     description: DESCRIPTION,
-    url: 'https://corering.vercel.app',
+    url: 'https://corering.meesomall.co.kr',
     siteName: 'CoreRing',
     locale: 'ko_KR',
+    alternateLocale: ['vi_VN'],
     type: 'website',
     images: [{ url: '/icons/icon-512.png', width: 512, height: 512, alt: 'CoreRing 코어링 베트남어 번역기' }],
   },
