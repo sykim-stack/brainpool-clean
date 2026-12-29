@@ -32,6 +32,11 @@ export const metadata: Metadata = {
     '코어링',
   ],
   alternates: { canonical: 'https://corering.meesomall.co.kr' },
+  verification: {
+    other: {
+      'naver-site-verification': '57ead1dc05530b32aff5966f73955a0a405896aa',
+    },
+  },
   robots: {
     index: true,
     follow: true,
