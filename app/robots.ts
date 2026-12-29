@@ -21,6 +21,6 @@ export default function robots(): MetadataRoute.Robots {
         allow: '/',
       },
     ],
-    sitemap: 'https://corering.vercel.app/sitemap.xml',
+    sitemap: 'https://corering.meesomall.co.kr/sitemap.xml',
   };
 }

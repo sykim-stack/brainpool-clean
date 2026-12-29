@@ -5,12 +5,12 @@ export const metadata: Metadata = {
   title: '코어링 소개 — 사투리까지 아는 한국어·베트남어 번역기 CoreRing',
   description:
     'CoreRing(코어링)은 베트남 사투리·방언과 한국어 사투리까지 반영하는 무료 한국어·베트남어 번역기입니다. 위험지수바로 오해를 줄이고, 학습 모달과 KIIP 연습으로 표현을 익혀요.',
-  alternates: { canonical: 'https://corering.vercel.app/about' },
+  alternates: { canonical: 'https://corering.meesomall.co.kr/about' },
   openGraph: {
     title: '코어링 소개 — 사투리까지 아는 한국어·베트남어 번역기',
     description:
       '베트남 사투리·방언 번역, 위험지수바, 학습 모달, KIIP 연습을 지원하는 무료 번역기 CoreRing 소개.',
-    url: 'https://corering.vercel.app/about',
+    url: 'https://corering.meesomall.co.kr/about',
     siteName: 'CoreRing',
     locale: 'ko_KR',
     type: 'website',
