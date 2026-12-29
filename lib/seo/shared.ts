@@ -1,7 +1,7 @@
 // lib/seo/shared.ts
 import type { Metadata } from 'next';
 
-export const BASE_URL = 'https://corering.vercel.app';
+export const BASE_URL = 'https://corering.meesomall.co.kr';
 
 export const noindexMetadata: Metadata = {
   robots: { index: false, follow: false },
