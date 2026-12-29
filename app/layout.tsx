@@ -10,9 +10,9 @@ export const viewport: Viewport = {
   themeColor: '#111629',
 };
 
-const TITLE = '베트남어 번역기 CoreRing — 한국어 베트남어 무료 번역·사투리 지원';
+const TITLE = '베트남어 번역기 CoreRing — 무료 사투리 번역';
 const DESCRIPTION =
-  '한국어를 베트남어로, 베트남어를 한국어로 즉시 번역하는 무료 번역기. 베트남 사투리·방언과 인사말 표현까지 반영하고, 채팅방 자동 번역과 KIIP 연습을 지원해요. 회원가입 없이 바로 사용하세요.';
+  '한국어·베트남어 무료 번역기. 사투리·인사말 표현과 채팅 자동 번역, KIIP 연습까지 회원가입 없이 바로 써요.';
 
 export const metadata: Metadata = {
   manifest: '/manifest.json',
