@@ -205,6 +205,8 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [opportunities, setOpportunities] = useState<OpportunityItem[]>([]);
+  const [deeplinkQuery, setDeeplinkQuery] = useState('');
+  const deeplinkHandledRef = useRef(false);
   const dismissedOppRef = useRef<Set<string>>(new Set());
   const claimedDeviceRef = useRef(false);
 
@@ -244,6 +246,21 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
     setDeviceId(readOrCreateDeviceId());
     setNickname(readNickname());
   }, []);
+
+  // 딥링크(?q=단어): KIIP 학습 등에서 넘어온 단어를 입력칸에 채우고 바로 번역한다.
+  // deviceId가 준비된 뒤 한 번만 실행하고, 새로고침 때 재번역되지 않게 q만 주소에서 지운다.
+  useEffect(() => {
+    if (!deviceId || deeplinkHandledRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const q = (params.get('q') || '').trim().slice(0, 500);
+    if (!q) return;
+    deeplinkHandledRef.current = true;
+    setActiveTab('ring');
+    setDeeplinkQuery(q);
+    params.delete('q');
+    const rest = params.toString();
+    window.history.replaceState({}, '', window.location.pathname + (rest ? `?${rest}` : ''));
+  }, [deviceId]);
 
   // 기기가 만든 방을 오너에게 연결한다(멱등). deviceId+owner가 준비되면 한 번만.
   useEffect(() => {
@@ -870,7 +887,7 @@ export default function Home({ initialRoomId }: { initialRoomId?: string } = {})
       </div>
 
       {activeTab === 'ring' && (
-        <ChatInput onSend={handleSend} onTypingChange={setIsTyping} />
+        <ChatInput onSend={handleSend} onTypingChange={setIsTyping} initialText={deeplinkQuery} />
       )}
 
       <WordPreviewSheet

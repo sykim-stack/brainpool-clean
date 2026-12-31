@@ -12,6 +12,8 @@ import {
 interface ChatInputProps {
   onSend: (text: string) => void;
   onTypingChange?: (isTyping: boolean) => void;
+  // 딥링크(?q=)로 넘어온 단어: 입력칸에 채우고 한 번 자동 번역한다.
+  initialText?: string;
   userId?: string;
   onVoiceSend?: (audioUrl: string) => void;
 }
@@ -97,7 +99,7 @@ function getTokenContext(value: string, cursor: number): TokenContext | null {
   };
 }
 
-export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
+export default function ChatInput({ onSend, onTypingChange, initialText }: ChatInputProps) {
   const [text, setText] = useState('');
   const [cursor, setCursor] = useState(0);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
@@ -117,6 +119,7 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
   // 음성 인식 결과를 넣은 직후에는 자동완성을 띄우지 않는다.
   // 다음 수동 입력부터 다시 조회한다.
   const suppressSuggestRef = useRef(false);
+  const initialTextHandledRef = useRef(false);
   // press-and-hold → tap-to-toggle 전환에 따른 가드.
   // 탭이 아주 짧은 간격으로 두 번 들어오는 것(더블탭 등)을 대비해
   // start/stop이 각각 정확히 1회만 실행되도록 막는다.
@@ -125,6 +128,21 @@ export default function ChatInput({ onSend, onTypingChange }: ChatInputProps) {
   useEffect(() => {
     setVoiceLang(loadVoiceLang());
   }, []);
+
+  // 딥링크 단어: 입력칸에 그대로 남겨 보여주면서 번역만 한 번 실행한다.
+  // 완성된 단어라 자동완성은 띄우지 않는다(다음 수동 입력부터 다시 조회).
+  useEffect(() => {
+    const q = (initialText || '').trim();
+    if (!q || initialTextHandledRef.current) return;
+    initialTextHandledRef.current = true;
+    suppressSuggestRef.current = true;
+    setText(q);
+    setCursor(q.length);
+    setSuggestions([]);
+    setSuggestToken(null);
+    onSend(q);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialText]);
 
   // 로그인 여부와 상관없이 항상 ticket 연결을 시도한다(세션이 있으면 인증
   // handoff, 없으면 로그인리스 link ticket). 발급이 실패하면 일반 링크로 폴백.
