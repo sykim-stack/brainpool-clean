@@ -43,6 +43,27 @@ type LessonDetail = {
   grammar: LessonGrammar[];
   questionCount: number;
 };
+type ListeningItem = {
+  key: string;
+  kind: 'sentence' | 'word';
+  audioText: string;
+  displayText: string;
+  meaningVi?: string;
+  choices: string[];
+};
+type ListeningState = {
+  sessionId: string | null;
+  items: ListeningItem[];
+  index: number;
+  selectedIndex: number | null;
+  result: { correct: boolean; correctText: string } | null;
+  score: number;
+  plays: number;
+  speed: 'slow' | 'normal';
+  revealed: boolean;
+  showMeaning: boolean;
+  complete: boolean;
+};
 type AnswerResult = {
   correct: boolean;
   correctIndex: number;
@@ -79,6 +100,9 @@ const TYPE_LABEL: Record<QuestionType, MessageKey> = {
   response: 'kiip.questionType.response',
 };
 
+const LISTENING_MAX_PLAYS = 3;
+const LISTENING_RATES = { slow: 0.65, normal: 0.9 } as const;
+
 const STAGES = [
   { id: 1, labelKey: 'kiip.stage.1.label', subKey: 'kiip.stage.1.sub', descriptionKey: 'kiip.stage.1.description' },
   { id: 2, labelKey: 'kiip.stage.2.label', subKey: 'kiip.stage.2.sub', descriptionKey: 'kiip.stage.2.description' },
@@ -96,6 +120,12 @@ function detectSpeechLang(text: string): string {
 function speakKoFirst(text: string) {
   if (!text.trim()) return;
   speakNow(text, detectSpeechLang(text));
+}
+
+/** Listening playback: browser speech synthesis only (zero-cost), speed adjustable. */
+function speakListening(text: string, speed: 'slow' | 'normal') {
+  if (!text.trim()) return;
+  speakNow(text, 'ko-KR', LISTENING_RATES[speed]);
 }
 
 function normalizeMultiline(value: string | undefined | null): string {
@@ -126,6 +156,8 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
   const [lessonDetail, setLessonDetail] = useState<LessonDetail | null>(null);
   const [activeLesson, setActiveLesson] = useState<Lesson | null>(null);
   const [isLessonLoading, setIsLessonLoading] = useState(false);
+  const [listening, setListening] = useState<ListeningState | null>(null);
+  const [isListeningLoading, setIsListeningLoading] = useState(false);
   const activeLessonRef = useRef<Lesson | null>(null);
 
   const current = questions[index];
@@ -281,6 +313,147 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
     [copy, deviceId, request]
   );
 
+  const startListening = useCallback(
+    async (lesson: Lesson) => {
+      if (!deviceId || isListeningLoading) return;
+      setIsListeningLoading(true);
+      setError('');
+      try {
+        const payload = await request({
+          action: 'start-listening-session',
+          lessonId: lesson.id,
+        });
+        const items: ListeningItem[] = Array.isArray(payload.items)
+          ? payload.items.filter(
+              (item: unknown): item is ListeningItem =>
+                !!item &&
+                typeof item === 'object' &&
+                typeof (item as ListeningItem).key === 'string' &&
+                typeof (item as ListeningItem).audioText === 'string' &&
+                Array.isArray((item as ListeningItem).choices)
+            )
+          : [];
+        if (items.length === 0) {
+          setError(copy('kiip.listening.loadError'));
+          return;
+        }
+        setListening({
+          sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : null,
+          items,
+          index: 0,
+          selectedIndex: null,
+          result: null,
+          score: 0,
+          plays: 0,
+          speed: 'normal',
+          revealed: false,
+          showMeaning: false,
+          complete: false,
+        });
+      } catch {
+        setError(copy('kiip.listening.loadError'));
+      } finally {
+        setIsListeningLoading(false);
+      }
+    },
+    [copy, deviceId, isListeningLoading, request]
+  );
+
+  const playListening = () => {
+    if (!listening) return;
+    const item = listening.items[listening.index];
+    if (!item) return;
+    if (!listening.result && listening.plays >= LISTENING_MAX_PLAYS) return;
+    // speakNow must run synchronously in the click handler (iOS gesture rule).
+    speakListening(item.audioText, listening.speed);
+    setListening((state) =>
+      state ? { ...state, plays: state.plays + 1 } : state
+    );
+  };
+
+  const submitListening = async (choiceIndex: number) => {
+    if (!listening || !lessonDetail || listening.selectedIndex !== null) return;
+    const item = listening.items[listening.index];
+    if (!item) return;
+    const selectedText = item.choices[choiceIndex];
+    setListening((state) =>
+      state ? { ...state, selectedIndex: choiceIndex } : state
+    );
+    try {
+      const answer = await request({
+        action: 'submit-listening-answer',
+        sessionId: listening.sessionId || undefined,
+        lessonId: lessonDetail.lesson.id,
+        itemKey: item.key,
+        selectedText,
+        selectedIndex: choiceIndex,
+        replayCount: listening.plays,
+      });
+      setListening((state) =>
+        state
+          ? {
+              ...state,
+              result: {
+                correct: !!answer.correct,
+                correctText: String(answer.correctText || ''),
+              },
+              score: state.score + (answer.correct ? 1 : 0),
+              revealed: true,
+              showMeaning: true,
+            }
+          : state
+      );
+    } catch {
+      setError(copy('kiip.error.answer'));
+      setListening((state) =>
+        state ? { ...state, selectedIndex: null } : state
+      );
+    }
+  };
+
+  const nextListening = async () => {
+    if (!listening) return;
+    if (listening.index < listening.items.length - 1) {
+      setListening((state) =>
+        state
+          ? {
+              ...state,
+              index: state.index + 1,
+              selectedIndex: null,
+              result: null,
+              plays: 0,
+              revealed: false,
+              showMeaning: false,
+            }
+          : state
+      );
+      return;
+    }
+    if (listening.sessionId) {
+      try {
+        const payload = await request({
+          action: 'complete-listening-session',
+          sessionId: listening.sessionId,
+          score: listening.score,
+        });
+        setListening((state) =>
+          state
+            ? {
+                ...state,
+                complete: true,
+                score:
+                  typeof payload.score === 'number' ? payload.score : state.score,
+              }
+            : state
+        );
+        return;
+      } catch {
+        // keep local score
+      }
+    }
+    setListening((state) => (state ? { ...state, complete: true } : state));
+  };
+
   const startSession = useCallback(
     async (stage: number) => {
       if (!deviceId) return;
@@ -318,6 +491,7 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
     activeLessonRef.current = null;
     setActiveLesson(null);
     setLessonDetail(null);
+    setListening(null);
     setSelectedStage(stage);
     setError('');
     startSession(stage);
@@ -434,6 +608,235 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
     return <div className={styles.empty}>{copy('kiip.device.preparing')}</div>;
   }
 
+  if (selectedStage === null && lessonDetail && listening) {
+    const { lesson } = lessonDetail;
+    const item = listening.items[listening.index];
+    if (listening.complete || !item) {
+      return (
+        <section className={styles.resultWrap} aria-label={copy('kiip.listening.result')}>
+          <div className={styles.resultBadge}>{copy('kiip.listening.result')}</div>
+          <p className={styles.resultScore}>
+            {listening.score}
+            <span> / {listening.items.length}</span>
+          </p>
+          <h2>
+            {copy('kiip.lessons.lessonNo', { no: lesson.lessonNo })} · {lesson.title}
+          </h2>
+          <div className={styles.resultActions}>
+            <button
+              type="button"
+              className={styles.primaryButton}
+              onClick={() => void startListening(lesson)}
+              disabled={isListeningLoading}
+            >
+              {copy('kiip.listening.again')}
+            </button>
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={() => setListening(null)}
+            >
+              {copy('kiip.lessons.backToLesson')}
+            </button>
+          </div>
+        </section>
+      );
+    }
+    const playsLeft = LISTENING_MAX_PLAYS - listening.plays;
+    const playDisabled = !listening.result && playsLeft <= 0;
+    return (
+      <section className={styles.stageSelect} aria-label={copy('kiip.listening.title')}>
+        <header className={styles.header}>
+          <div>
+            <p className={styles.eyebrow}>
+              {copy('kiip.lessons.title', { stage: lesson.stage })} ·{' '}
+              {copy('kiip.lessons.lessonNo', { no: lesson.lessonNo })} ·{' '}
+              {copy('kiip.listening.title')}
+            </p>
+            <h1>{lesson.title}</h1>
+          </div>
+          <div className={styles.headerRight}>
+            <span className={styles.counter}>
+              {listening.index + 1} / {listening.items.length}
+            </span>
+            <button
+              type="button"
+              className={styles.changeStageLink}
+              onClick={() => setListening(null)}
+            >
+              {copy('kiip.lessons.backToLesson')}
+            </button>
+          </div>
+        </header>
+        <div className={styles.progressTrack}>
+          <div
+            className={styles.progressFill}
+            style={{
+              width: `${(listening.index / listening.items.length) * 100}%`,
+            }}
+          />
+        </div>
+        <article className={styles.questionCard}>
+          <div className={styles.topicRow}>
+            <span>
+              {item.kind === 'sentence'
+                ? copy('kiip.listening.sentenceItem')
+                : copy('kiip.listening.wordItem')}
+            </span>
+            <span>
+              {item.kind === 'sentence'
+                ? copy('kiip.listening.chooseSentence')
+                : copy('kiip.listening.chooseMeaning')}
+            </span>
+          </div>
+          <div className={styles.listenControls}>
+            <button
+              type="button"
+              className={styles.primaryButton}
+              onClick={playListening}
+              disabled={playDisabled}
+            >
+              🔊{' '}
+              {listening.plays === 0
+                ? copy('kiip.listening.play')
+                : copy('kiip.listening.replay')}
+            </button>
+            <div className={styles.speedToggle} role="group" aria-label={copy('kiip.listening.title')}>
+              <button
+                type="button"
+                className={
+                  listening.speed === 'slow'
+                    ? styles.speedActive
+                    : styles.speedButton
+                }
+                onClick={() =>
+                  setListening((state) =>
+                    state ? { ...state, speed: 'slow' } : state
+                  )
+                }
+              >
+                {copy('kiip.listening.speedSlow')}
+              </button>
+              <button
+                type="button"
+                className={
+                  listening.speed === 'normal'
+                    ? styles.speedActive
+                    : styles.speedButton
+                }
+                onClick={() =>
+                  setListening((state) =>
+                    state ? { ...state, speed: 'normal' } : state
+                  )
+                }
+              >
+                {copy('kiip.listening.speedNormal')}
+              </button>
+            </div>
+          </div>
+          <p className={styles.stageDesc}>
+            {copy('kiip.listening.replayCount', {
+              count: Math.min(listening.plays, LISTENING_MAX_PLAYS),
+              max: LISTENING_MAX_PLAYS,
+            })}
+            {playDisabled
+              ? ` · ${copy('kiip.listening.replayLimit', { max: LISTENING_MAX_PLAYS })}`
+              : ''}
+          </p>
+          {listening.revealed ? (
+            <p className={styles.prompt}>{item.displayText}</p>
+          ) : (
+            <p className={styles.listenHidden}>{copy('kiip.listening.hidden')}</p>
+          )}
+          {listening.showMeaning && item.meaningVi && (
+            <p className={styles.stageDesc}>{item.meaningVi}</p>
+          )}
+          <div className={styles.listenToggles}>
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={() =>
+                setListening((state) =>
+                  state ? { ...state, revealed: !state.revealed } : state
+                )
+              }
+            >
+              {listening.revealed
+                ? copy('kiip.listening.hideSentence')
+                : copy('kiip.listening.showSentence')}
+            </button>
+            {item.meaningVi && (
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() =>
+                  setListening((state) =>
+                    state ? { ...state, showMeaning: !state.showMeaning } : state
+                  )
+                }
+              >
+                {listening.showMeaning
+                  ? copy('kiip.listening.hideMeaning')
+                  : copy('kiip.listening.showMeaning')}
+              </button>
+            )}
+          </div>
+          <div className={styles.choices} role="radiogroup" aria-label={copy('kiip.answer.select')}>
+            {item.choices.map((choice, choiceIndex) => {
+              const isSelected = listening.selectedIndex === choiceIndex;
+              const isCorrect =
+                listening.result && listening.result.correctText === choice;
+              const className = `${styles.choice} ${isSelected ? styles.selected : ''} ${listening.result && isCorrect ? styles.correct : ''} ${listening.result && isSelected && !listening.result.correct ? styles.incorrect : ''}`;
+              return (
+                <button
+                  key={`${item.key}-${choiceIndex}`}
+                  type="button"
+                  className={className}
+                  onClick={() => void submitListening(choiceIndex)}
+                  disabled={listening.selectedIndex !== null}
+                  role="radio"
+                  aria-checked={isSelected}
+                >
+                  <span>{String.fromCharCode(65 + choiceIndex)}</span>
+                  {choice}
+                </button>
+              );
+            })}
+          </div>
+          {listening.result && (
+            <div
+              className={`${styles.feedback} ${listening.result.correct ? styles.feedbackCorrect : styles.feedbackIncorrect}`}
+            >
+              <strong>
+                {listening.result.correct
+                  ? copy('kiip.feedback.correct')
+                  : copy('kiip.feedback.incorrect')}
+              </strong>
+              <p>{item.displayText}</p>
+              {item.meaningVi && <small>{item.meaningVi}</small>}
+            </div>
+          )}
+        </article>
+        {error && <p className={styles.inlineError}>{error}</p>}
+        <footer className={styles.footer}>
+          {listening.result ? (
+            <button
+              type="button"
+              className={styles.primaryButton}
+              onClick={() => void nextListening()}
+            >
+              {listening.index === listening.items.length - 1
+                ? copy('kiip.result.view')
+                : copy('kiip.result.nextQuestion')}
+            </button>
+          ) : (
+            <p>{copy('kiip.practice.footerListen')}</p>
+          )}
+        </footer>
+      </section>
+    );
+  }
+
   if (selectedStage === null && lessonDetail) {
     const { lesson, words, grammar, questionCount } = lessonDetail;
     return (
@@ -528,6 +931,18 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
             ))}
           </div>
         )}
+        <div className={styles.lessonSection}>
+          <h2 className={styles.lessonListTitle}>{copy('kiip.listening.title')}</h2>
+          <p className={styles.stageHint}>{copy('kiip.listening.hint')}</p>
+          <button
+            type="button"
+            className={styles.primaryButton}
+            onClick={() => void startListening(lesson)}
+            disabled={isListeningLoading || (words.length === 0 && grammar.length === 0)}
+          >
+            {copy('kiip.listening.start')}
+          </button>
+        </div>
         <div className={styles.lessonSection}>
           <h2 className={styles.lessonListTitle}>{copy('kiip.lessons.questions')}</h2>
           <p className={styles.stageHint}>

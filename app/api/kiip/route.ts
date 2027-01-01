@@ -235,6 +235,130 @@ async function fetchLessonQuestionRows(supabase: SupabaseClient, lessonId: strin
     .limit(100);
 }
 
+async function fetchLessonWords(supabase: SupabaseClient, lessonId: string) {
+  return supabase
+    .from('kiip_lesson_words')
+    .select('id, sort_order, word, meaning, example')
+    .eq('lesson_id', lessonId)
+    .eq('status', 'approved')
+    .order('sort_order', { ascending: true })
+    .limit(200);
+}
+
+async function fetchLessonGrammar(supabase: SupabaseClient, lessonId: string) {
+  return supabase
+    .from('kiip_lesson_grammar')
+    .select('id, sort_order, pattern, explanation, examples')
+    .eq('lesson_id', lessonId)
+    .eq('status', 'approved')
+    .order('sort_order', { ascending: true })
+    .limit(50);
+}
+
+/**
+ * Listening items are generated from the single DB original only:
+ * grammar example sentences (hear the sentence, pick the same sentence)
+ * and core words (hear the word, pick its Vietnamese meaning).
+ * No listening content copy is stored; itemKey points back to the
+ * original grammar example / word row for server-side verification.
+ */
+type ListeningItem = {
+  key: string;
+  kind: 'sentence' | 'word';
+  audioText: string;
+  displayText: string;
+  meaningVi?: string;
+  choices: string[];
+};
+
+function buildListeningItems(
+  words: LessonWordRow[],
+  grammar: LessonGrammarRow[]
+): ListeningItem[] {
+  const sentences: { key: string; ko: string; vi?: string }[] = [];
+  for (const item of grammar) {
+    parseGrammarExamples(item.examples).forEach((example, exampleIndex) => {
+      sentences.push({
+        key: `g:${item.id}:${exampleIndex}`,
+        ko: example.ko,
+        ...(example.vi ? { vi: example.vi } : {}),
+      });
+    });
+  }
+  const sentenceItems: ListeningItem[] =
+    sentences.length >= 4
+      ? shuffle(sentences).map((sentence) => {
+          const distractors = shuffle(
+            sentences.filter((other) => other.ko !== sentence.ko)
+          )
+            .slice(0, 3)
+            .map((other) => other.ko);
+          return {
+            key: sentence.key,
+            kind: 'sentence' as const,
+            audioText: sentence.ko,
+            displayText: sentence.ko,
+            ...(sentence.vi ? { meaningVi: sentence.vi } : {}),
+            choices: shuffle([sentence.ko, ...distractors]),
+          };
+        })
+      : [];
+
+  const wordsWithMeaning = words.filter(
+    (word) => word.word?.trim() && word.meaning?.trim()
+  );
+  const wordItems: ListeningItem[] =
+    wordsWithMeaning.length >= 4
+      ? shuffle(wordsWithMeaning)
+          .slice(0, 4)
+          .map((word) => {
+            const distractors = shuffle(
+              wordsWithMeaning.filter(
+                (other) => other.id !== word.id && other.meaning !== word.meaning
+              )
+            )
+              .slice(0, 3)
+              .map((other) => String(other.meaning));
+            return {
+              key: `w:${word.id}`,
+              kind: 'word' as const,
+              audioText: word.word,
+              displayText: word.word,
+              meaningVi: String(word.meaning),
+              choices: shuffle([String(word.meaning), ...distractors]),
+            };
+          })
+      : [];
+
+  return shuffle([...sentenceItems, ...wordItems]).slice(0, 10);
+}
+
+/** Correct choice text for a listening item, read back from the DB original. */
+function listeningCorrectText(
+  itemKey: string,
+  words: LessonWordRow[],
+  grammar: LessonGrammarRow[]
+): { kind: 'sentence' | 'word'; correctText: string } | null {
+  if (itemKey.startsWith('w:')) {
+    const word = words.find((row) => row.id === itemKey.slice(2));
+    if (!word?.meaning) return null;
+    return { kind: 'word', correctText: String(word.meaning) };
+  }
+  if (itemKey.startsWith('g:')) {
+    const rest = itemKey.slice(2);
+    const splitAt = rest.lastIndexOf(':');
+    if (splitAt < 0) return null;
+    const grammarId = rest.slice(0, splitAt);
+    const exampleIndex = Number(rest.slice(splitAt + 1));
+    const item = grammar.find((row) => row.id === grammarId);
+    if (!item || !Number.isInteger(exampleIndex)) return null;
+    const example = parseGrammarExamples(item.examples)[exampleIndex];
+    if (!example) return null;
+    return { kind: 'sentence', correctText: example.ko };
+  }
+  return null;
+}
+
 async function createKiipSession(
   supabase: SupabaseClient,
   deviceId: string,
@@ -385,22 +509,14 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      const { data: wordData, error: wordError } = await supabase
-        .from('kiip_lesson_words')
-        .select('id, sort_order, word, meaning, example')
-        .eq('lesson_id', lessonId)
-        .eq('status', 'approved')
-        .order('sort_order', { ascending: true })
-        .limit(200);
+      const { data: wordData, error: wordError } = await fetchLessonWords(
+        supabase,
+        lessonId
+      );
       if (wordError) throw wordError;
 
-      const { data: grammarData, error: grammarError } = await supabase
-        .from('kiip_lesson_grammar')
-        .select('id, sort_order, pattern, explanation, examples')
-        .eq('lesson_id', lessonId)
-        .eq('status', 'approved')
-        .order('sort_order', { ascending: true })
-        .limit(50);
+      const { data: grammarData, error: grammarError } =
+        await fetchLessonGrammar(supabase, lessonId);
       if (grammarError) throw grammarError;
 
       return NextResponse.json({
@@ -423,6 +539,209 @@ export async function POST(request: NextRequest) {
           })),
           questionCount: questions.length,
           questions,
+        },
+        traceId,
+      });
+    }
+
+    if (
+      action === 'start-listening-session' ||
+      action === 'submit-listening-answer' ||
+      action === 'complete-listening-session'
+    ) {
+      // Listening practice from the DB original (grammar examples + core
+      // words), spoken by browser speech synthesis on the client — no paid
+      // voice API. Records reuse kiip_sessions; per-item answers go to
+      // kiip_listening_answers (20270101_kiip_listening migration). Until
+      // that migration is applied, answers are fail-soft: the practice
+      // still works and the session score is still saved.
+      if (action === 'complete-listening-session') {
+        const sessionId = String(body?.sessionId || '');
+        if (!sessionId) {
+          return errorResponse('INVALID_SESSION', '세션 ID가 필요합니다.', traceId, 400);
+        }
+        const { data: session, error: sessionError } = await loadOwnedSession(
+          supabase,
+          sessionId,
+          deviceId
+        );
+        if (sessionError) throw sessionError;
+        if (!session) {
+          return errorResponse('INVALID_SESSION', '유효하지 않은 연습 세션입니다.', traceId, 400);
+        }
+        let score: number | null = null;
+        const { data: answers, error: answersError } = await supabase
+          .from('kiip_listening_answers')
+          .select('is_correct')
+          .eq('session_id', sessionId);
+        if (!answersError && answers && answers.length > 0) {
+          score = (answers as { is_correct: boolean }[]).filter(
+            (a) => a.is_correct
+          ).length;
+        } else {
+          // Migration pending or no recorded answers: accept the client
+          // score, clamped to the session size.
+          const clientScore = Number(body?.score);
+          score = Number.isFinite(clientScore)
+            ? Math.min(Math.max(Math.trunc(clientScore), 0), session.question_count)
+            : session.score;
+        }
+        const { error: updateError } = await supabase
+          .from('kiip_sessions')
+          .update({
+            score,
+            status: 'completed',
+            completed_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          } as never)
+          .eq('id', sessionId)
+          .eq('device_id', deviceId);
+        if (updateError) {
+          console.error('[kiip] complete listening session', updateError);
+          return errorResponse('DATABASE_UNAVAILABLE', '세션 완료를 저장하지 못했습니다.', traceId, 503);
+        }
+        return NextResponse.json({
+          success: true,
+          payload: {
+            sessionId,
+            stage: session.stage,
+            score,
+            questionCount: session.question_count,
+            status: 'completed',
+          },
+          traceId,
+        });
+      }
+
+      const lessonId = String(body?.lessonId || '').trim();
+      if (!lessonId || lessonId.length > 100) {
+        return errorResponse('INVALID_REQUEST', '과를 확인할 수 없습니다.', traceId, 400);
+      }
+      const { data: lessonData, error: lessonError } = await fetchApprovedLesson(
+        supabase,
+        lessonId
+      );
+      if (lessonError) throw lessonError;
+      const lessonRow = lessonData as LessonRow | null;
+      if (!lessonRow) {
+        return errorResponse('INVALID_REQUEST', '과를 찾을 수 없습니다.', traceId, 404);
+      }
+      const lesson = toPublicLesson(lessonRow);
+
+      const { data: wordData, error: wordError } = await fetchLessonWords(
+        supabase,
+        lessonId
+      );
+      if (wordError) throw wordError;
+      const { data: grammarData, error: grammarError } =
+        await fetchLessonGrammar(supabase, lessonId);
+      if (grammarError) throw grammarError;
+      const words = (wordData || []) as LessonWordRow[];
+      const grammar = (grammarData || []) as LessonGrammarRow[];
+
+      if (action === 'start-listening-session') {
+        const items = buildListeningItems(words, grammar);
+        if (items.length === 0) {
+          return errorResponse(
+            'INVALID_REQUEST',
+            '듣기 재료를 준비하지 못했습니다.',
+            traceId,
+            400
+          );
+        }
+        const insertResult = await createKiipSession(
+          supabase,
+          deviceId,
+          lessonRow.stage,
+          items.length
+        );
+        const sessionError = insertResult.error;
+        const sessionRow = insertResult.data as { id: string } | null;
+        if (sessionError || !sessionRow?.id) {
+          console.error('[kiip] listening session insert', sessionError);
+          return errorResponse(
+            'DATABASE_UNAVAILABLE',
+            '연습 세션을 저장할 수 없습니다. 마이그레이션 적용 여부를 확인해 주세요.',
+            traceId,
+            503
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          payload: {
+            sessionId: sessionRow.id,
+            stage: lessonRow.stage,
+            lesson,
+            contentLocale: CONTENT_LOCALE,
+            uiLocale,
+            itemCount: items.length,
+            items,
+          },
+          traceId,
+        });
+      }
+
+      // submit-listening-answer
+      const sessionId = body?.sessionId ? String(body.sessionId) : '';
+      const itemKey = String(body?.itemKey || '');
+      const selectedText = String(body?.selectedText || '');
+      const selectedIndex = Number(body?.selectedIndex);
+      const replayCount = Number(body?.replayCount);
+      const verified = listeningCorrectText(itemKey, words, grammar);
+      if (!verified || !selectedText) {
+        return errorResponse('INVALID_ANSWER', '문제 또는 답안이 올바르지 않습니다.', traceId, 400);
+      }
+      const correct = selectedText === verified.correctText;
+      let recorded = false;
+      if (sessionId) {
+        const { data: session, error: sessionError } = await loadOwnedSession(
+          supabase,
+          sessionId,
+          deviceId
+        );
+        if (sessionError) throw sessionError;
+        if (!session || session.status !== 'in_progress') {
+          return errorResponse('INVALID_SESSION', '유효하지 않은 연습 세션입니다.', traceId, 400);
+        }
+        const { error: answerError } = await supabase
+          .from('kiip_listening_answers')
+          .upsert(
+            {
+              session_id: sessionId,
+              lesson_id: lessonId,
+              item_key: itemKey,
+              kind: verified.kind,
+              selected_index:
+                Number.isInteger(selectedIndex) &&
+                selectedIndex >= 0 &&
+                selectedIndex <= 3
+                  ? selectedIndex
+                  : 0,
+              selected_text: selectedText,
+              is_correct: correct,
+              replay_count: Number.isFinite(replayCount)
+                ? Math.min(Math.max(Math.trunc(replayCount), 0), 99)
+                : 0,
+              answered_at: new Date().toISOString(),
+            } as never,
+            { onConflict: 'session_id,item_key' }
+          );
+        if (answerError) {
+          // Fail-soft until 20270101_kiip_listening is applied: keep the
+          // practice usable, report that this answer was not recorded.
+          console.error('[kiip] listening answer upsert (migration pending?)', answerError);
+        } else {
+          recorded = true;
+        }
+      }
+      return NextResponse.json({
+        success: true,
+        payload: {
+          correct,
+          correctText: verified.correctText,
+          recorded,
+          contentLocale: CONTENT_LOCALE,
+          uiLocale,
         },
         traceId,
       });
