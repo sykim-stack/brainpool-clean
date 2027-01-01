@@ -85,3 +85,17 @@
 .lessonGrid { display: grid; grid-template-columns: 1fr; gap: var(--space-2); }
 @media (min-width: 480px) { .lessonGrid { grid-template-columns: 1fr 1fr; } }
 .lessonCard { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: var(--space-3) var(--space-4); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+button.lessonCard { width: 100%; text-align: left; color: var(--color-text); font: inherit; cursor: pointer; transition: var(--transition-fast); }
+button.lessonCard:hover:not(:disabled) { border-color: var(--color-gold); background: rgba(212,175,55,.06); transform: translateY(-1px); }
+button.lessonCard:disabled { cursor: default; opacity: .7; }
+.lessonSection { margin-top: var(--space-5); }
+.wordGrid { display: grid; grid-template-columns: 1fr; gap: var(--space-2); }
+@media (min-width: 480px) { .wordGrid { grid-template-columns: 1fr 1fr; } }
+.wordCard { display: flex; flex-direction: column; gap: 4px; padding: var(--space-3) var(--space-4); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.wordHead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.wordLink { color: var(--color-text); font-size: var(--font-md); font-weight: var(--weight-bold); text-decoration: none; }
+.wordLink:hover { color: var(--color-gold); text-decoration: underline; }
+.grammarCard { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-3); padding: var(--space-4); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.grammarExplanation { margin: 0; color: var(--color-text-sub); font-size: var(--font-sm); line-height: 1.7; white-space: pre-line; }
+.exampleRow { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--color-bg); border-left: 3px solid var(--color-gold); border-radius: var(--radius-sm); }
+.exampleKo { margin: 0 0 2px; color: var(--color-text); font-size: var(--font-sm); line-height: 1.6; }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getUiLocale, normalizeUiLocale, type UiLocale } from '@/lib/locale';
 import { t, type MessageKey } from '@/lib/i18n/messages';
 import { KIIP_SESSION_QUESTION_COUNT } from '@/lib/kiip/constants';
@@ -24,6 +24,24 @@ type Lesson = {
   lessonNo: number;
   title: string;
   goal?: string;
+};
+type LessonWord = {
+  id: string;
+  word: string;
+  meaning?: string;
+  example?: string;
+};
+type LessonGrammar = {
+  id: string;
+  pattern: string;
+  explanation?: string;
+  examples: { ko: string; vi?: string }[];
+};
+type LessonDetail = {
+  lesson: Lesson;
+  words: LessonWord[];
+  grammar: LessonGrammar[];
+  questionCount: number;
 };
 type AnswerResult = {
   correct: boolean;
@@ -105,6 +123,10 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
   const [isComplete, setIsComplete] = useState(false);
   const [error, setError] = useState('');
   const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [lessonDetail, setLessonDetail] = useState<LessonDetail | null>(null);
+  const [activeLesson, setActiveLesson] = useState<Lesson | null>(null);
+  const [isLessonLoading, setIsLessonLoading] = useState(false);
+  const activeLessonRef = useRef<Lesson | null>(null);
 
   const current = questions[index];
   const copy = useCallback(
@@ -150,36 +172,114 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
     [deviceId, uiLocale]
   );
 
-  // Lesson (과) list from the single DB original. Empty until the lesson
-  // migration is applied and lessons are approved — then it just appears.
+  // Lesson (과) list from the single DB original, grouped by stage so
+  // stages stay distinct as lessons are added stage by stage.
   useEffect(() => {
-    if (!deviceId || selectedStage !== null) return;
+    if (!deviceId || selectedStage !== null || lessonDetail) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      request({ action: 'get-lessons', stage: 3 })
-        .then((payload) => {
-          if (cancelled) return;
-          const rows = Array.isArray(payload.lessons) ? payload.lessons : [];
-          setLessons(
-            rows.filter(
-              (row: unknown): row is Lesson =>
-                !!row &&
-                typeof row === 'object' &&
-                typeof (row as Lesson).id === 'string' &&
-                typeof (row as Lesson).title === 'string' &&
-                typeof (row as Lesson).lessonNo === 'number'
-            )
-          );
-        })
-        .catch(() => {
-          if (!cancelled) setLessons([]);
-        });
+      Promise.all(
+        STAGES.map((stage) =>
+          request({ action: 'get-lessons', stage: stage.id }).catch(() => ({
+            lessons: [],
+          }))
+        )
+      ).then((payloads) => {
+        if (cancelled) return;
+        const rows = payloads.flatMap((payload) =>
+          Array.isArray(payload.lessons) ? payload.lessons : []
+        );
+        setLessons(
+          rows.filter(
+            (row: unknown): row is Lesson =>
+              !!row &&
+              typeof row === 'object' &&
+              typeof (row as Lesson).id === 'string' &&
+              typeof (row as Lesson).title === 'string' &&
+              typeof (row as Lesson).lessonNo === 'number' &&
+              typeof (row as Lesson).stage === 'number'
+          )
+        );
+      });
     }, 0);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [deviceId, request, selectedStage]);
+  }, [deviceId, request, selectedStage, lessonDetail]);
+
+  const lessonsByStage = useMemo(() => {
+    const grouped = new Map<number, Lesson[]>();
+    for (const lesson of lessons) {
+      const list = grouped.get(lesson.stage) || [];
+      list.push(lesson);
+      grouped.set(lesson.stage, list);
+    }
+    return [...grouped.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([stage, list]) => ({
+        stage,
+        lessons: list.sort((a, b) => a.lessonNo - b.lessonNo),
+      }));
+  }, [lessons]);
+
+  const openLesson = useCallback(
+    async (lesson: Lesson) => {
+      if (!deviceId || isLessonLoading) return;
+      setIsLessonLoading(true);
+      setError('');
+      try {
+        const payload = await request({ action: 'get-lesson', lessonId: lesson.id });
+        setLessonDetail({
+          lesson: payload.lesson || lesson,
+          words: Array.isArray(payload.words) ? payload.words : [],
+          grammar: Array.isArray(payload.grammar) ? payload.grammar : [],
+          questionCount:
+            typeof payload.questionCount === 'number' ? payload.questionCount : 0,
+        });
+      } catch {
+        setError(copy('kiip.lessons.loadError'));
+      } finally {
+        setIsLessonLoading(false);
+      }
+    },
+    [copy, deviceId, isLessonLoading, request]
+  );
+
+  const startLessonQuiz = useCallback(
+    async (lesson: Lesson) => {
+      if (!deviceId) return;
+      setIsLoading(true);
+      setError('');
+      try {
+        const payload = await request({
+          action: 'start-lesson-session',
+          lessonId: lesson.id,
+        });
+        const startedLesson: Lesson = payload.lesson || lesson;
+        activeLessonRef.current = startedLesson;
+        setActiveLesson(startedLesson);
+        setSelectedStage(startedLesson.stage);
+        setSessionId(typeof payload.sessionId === 'string' ? payload.sessionId : null);
+        setQuestions(payload.questions || []);
+        setIndex(0);
+        setSelectedIndex(null);
+        setResult(null);
+        setScore(0);
+        setWrongTopics([]);
+        setIsComplete(false);
+      } catch (err) {
+        const messageKey =
+          err instanceof KiipRequestError
+            ? API_ERROR_MESSAGES[err.code] || 'kiip.error.sessionStart'
+            : 'kiip.error.sessionStart';
+        setError(copy(messageKey));
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [copy, deviceId, request]
+  );
 
   const startSession = useCallback(
     async (stage: number) => {
@@ -215,12 +315,34 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
   );
 
   const handleSelectStage = (stage: number) => {
+    activeLessonRef.current = null;
+    setActiveLesson(null);
+    setLessonDetail(null);
     setSelectedStage(stage);
     setError('');
     startSession(stage);
   };
 
   const handleChangeStage = () => {
+    if (activeLessonRef.current && lessonDetail) {
+      // Lesson quiz → back to the lesson screen, not the stage list.
+      activeLessonRef.current = null;
+      setActiveLesson(null);
+      setSelectedStage(null);
+      setSessionId(null);
+      setQuestions([]);
+      setIndex(0);
+      setSelectedIndex(null);
+      setResult(null);
+      setScore(0);
+      setWrongTopics([]);
+      setIsComplete(false);
+      setError('');
+      return;
+    }
+    activeLessonRef.current = null;
+    setActiveLesson(null);
+    setLessonDetail(null);
     setSelectedStage(null);
     setSessionId(null);
     setQuestions([]);
@@ -236,7 +358,8 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
   useEffect(() => {
     if (!deviceId || selectedStage === null) return;
     const timer = window.setTimeout(() => {
-      void startSession(selectedStage);
+      if (activeLessonRef.current) void startLessonQuiz(activeLessonRef.current);
+      else void startSession(selectedStage);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [uiLocale]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -311,6 +434,119 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
     return <div className={styles.empty}>{copy('kiip.device.preparing')}</div>;
   }
 
+  if (selectedStage === null && lessonDetail) {
+    const { lesson, words, grammar, questionCount } = lessonDetail;
+    return (
+      <section className={styles.stageSelect} aria-label={lesson.title}>
+        <header className={styles.header}>
+          <div>
+            <p className={styles.eyebrow}>
+              {copy('kiip.lessons.title', { stage: lesson.stage })} ·{' '}
+              {copy('kiip.lessons.lessonNo', { no: lesson.lessonNo })}
+            </p>
+            <h1>{lesson.title}</h1>
+          </div>
+          <button
+            type="button"
+            className={styles.changeStageLink}
+            onClick={() => {
+              setLessonDetail(null);
+              setError('');
+            }}
+          >
+            {copy('kiip.lessons.back')}
+          </button>
+        </header>
+        {lesson.goal && (
+          <div className={styles.lessonSection}>
+            <h2 className={styles.lessonListTitle}>{copy('kiip.lessons.goal')}</h2>
+            <p className={styles.stageHint}>{lesson.goal}</p>
+          </div>
+        )}
+        {words.length > 0 && (
+          <div className={styles.lessonSection}>
+            <h2 className={styles.lessonListTitle}>{copy('kiip.lessons.words')}</h2>
+            <div className={styles.wordGrid}>
+              {words.map((word) => (
+                <div key={word.id} className={styles.wordCard}>
+                  <div className={styles.wordHead}>
+                    <a
+                      className={styles.wordLink}
+                      href={`/?q=${encodeURIComponent(word.word)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={copy('kiip.lessons.translateWord')}
+                    >
+                      {word.word}
+                    </a>
+                    <button
+                      type="button"
+                      className={styles.speakBtnInline}
+                      onClick={() => speakKoFirst(word.word)}
+                      aria-label={copy('audio.listen')}
+                    >
+                      🔊
+                    </button>
+                  </div>
+                  {word.meaning && <span className={styles.stageDesc}>{word.meaning}</span>}
+                  {word.example && (
+                    <span className={styles.stageDesc}>{normalizeMultiline(word.example)}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {grammar.length > 0 && (
+          <div className={styles.lessonSection}>
+            <h2 className={styles.lessonListTitle}>{copy('kiip.lessons.grammar')}</h2>
+            {grammar.map((item) => (
+              <article key={item.id} className={styles.grammarCard}>
+                <strong className={styles.stageTitle}>{item.pattern}</strong>
+                {item.explanation && (
+                  <p className={styles.grammarExplanation}>
+                    {normalizeMultiline(item.explanation)}
+                  </p>
+                )}
+                {item.examples.map((example, exampleIndex) => (
+                  <div key={`${item.id}-${exampleIndex}`} className={styles.exampleRow}>
+                    <div>
+                      <p className={styles.exampleKo}>{example.ko}</p>
+                      {example.vi && <p className={styles.stageDesc}>{example.vi}</p>}
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.speakBtnInline}
+                      onClick={() => speakKoFirst(example.ko)}
+                      aria-label={copy('audio.listen')}
+                    >
+                      🔊
+                    </button>
+                  </div>
+                ))}
+              </article>
+            ))}
+          </div>
+        )}
+        <div className={styles.lessonSection}>
+          <h2 className={styles.lessonListTitle}>{copy('kiip.lessons.questions')}</h2>
+          <p className={styles.stageHint}>
+            {copy('kiip.lessons.questionCount', { count: questionCount })}
+          </p>
+          {error && <p className={styles.inlineError}>{error}</p>}
+          <button
+            type="button"
+            className={styles.primaryButton}
+            onClick={() => void startLessonQuiz(lesson)}
+            disabled={isLoading || questionCount === 0}
+          >
+            {copy('kiip.lessons.startQuestions')}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   if (selectedStage === null) {
     return (
       <section className={styles.stageSelect} aria-label={copy('kiip.stageSelect.aria')}>
@@ -335,24 +571,31 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
             </button>
           ))}
         </div>
-        {lessons.length > 0 && (
-          <div className={styles.lessonList}>
+        {error && <p className={styles.inlineError}>{error}</p>}
+        {lessonsByStage.map((group) => (
+          <div key={group.stage} className={styles.lessonList}>
             <h2 className={styles.lessonListTitle}>
-              {copy('kiip.lessons.title', { stage: 3 })}
+              {copy('kiip.lessons.title', { stage: group.stage })}
             </h2>
             <div className={styles.lessonGrid}>
-              {lessons.map((lesson) => (
-                <div key={lesson.id} className={styles.lessonCard}>
+              {group.lessons.map((lesson) => (
+                <button
+                  key={lesson.id}
+                  type="button"
+                  className={styles.lessonCard}
+                  onClick={() => void openLesson(lesson)}
+                  disabled={isLessonLoading}
+                >
                   <span className={styles.stageNumber}>
                     {copy('kiip.lessons.lessonNo', { no: lesson.lessonNo })}
                   </span>
                   <strong className={styles.stageTitle}>{lesson.title}</strong>
                   {lesson.goal && <span className={styles.stageDesc}>{lesson.goal}</span>}
-                </div>
+                </button>
               ))}
             </div>
           </div>
-        )}
+        ))}
       </section>
     );
   }
@@ -370,11 +613,11 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
       <div className={styles.empty}>
         <p>{error}</p>
         <div className={styles.resultActions}>
-          <button className={styles.primaryButton} onClick={() => startSession(selectedStage)}>
+          <button className={styles.primaryButton} onClick={() => activeLesson ? void startLessonQuiz(activeLesson) : startSession(selectedStage)}>
             {copy('kiip.button.retry')}
           </button>
           <button className={styles.secondaryButton} onClick={handleChangeStage}>
-            {copy('kiip.button.changeStage')}
+            {activeLesson ? copy('kiip.lessons.backToLesson') : copy('kiip.button.changeStage')}
           </button>
         </div>
       </div>
@@ -402,11 +645,11 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
           </div>
         )}
         <div className={styles.resultActions}>
-          <button className={styles.primaryButton} onClick={() => startSession(selectedStage)}>
+          <button className={styles.primaryButton} onClick={() => activeLesson ? void startLessonQuiz(activeLesson) : startSession(selectedStage)}>
             {copy('kiip.result.practiceAgain')}
           </button>
           <button className={styles.secondaryButton} onClick={handleChangeStage}>
-            {copy('kiip.button.changeStage')}
+            {activeLesson ? copy('kiip.lessons.backToLesson') : copy('kiip.button.changeStage')}
           </button>
           <p>{copy('kiip.result.corePhraseHint')}</p>
         </div>
@@ -447,7 +690,7 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
             {index + 1} / {questions.length}
           </span>
           <button type="button" className={styles.changeStageLink} onClick={handleChangeStage}>
-            {copy('kiip.practice.changeStage')}
+            {activeLesson ? copy('kiip.lessons.backToLesson') : copy('kiip.practice.changeStage')}
           </button>
         </div>
       </header>
