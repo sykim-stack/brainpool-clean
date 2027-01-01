@@ -18,6 +18,13 @@ type Question = {
   choices: string[];
   vocabulary: string;
 };
+type Lesson = {
+  id: string;
+  stage: number;
+  lessonNo: number;
+  title: string;
+  goal?: string;
+};
 type AnswerResult = {
   correct: boolean;
   correctIndex: number;
@@ -97,6 +104,7 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isComplete, setIsComplete] = useState(false);
   const [error, setError] = useState('');
+  const [lessons, setLessons] = useState<Lesson[]>([]);
 
   const current = questions[index];
   const copy = useCallback(
@@ -141,6 +149,37 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
     },
     [deviceId, uiLocale]
   );
+
+  // Lesson (과) list from the single DB original. Empty until the lesson
+  // migration is applied and lessons are approved — then it just appears.
+  useEffect(() => {
+    if (!deviceId || selectedStage !== null) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      request({ action: 'get-lessons', stage: 3 })
+        .then((payload) => {
+          if (cancelled) return;
+          const rows = Array.isArray(payload.lessons) ? payload.lessons : [];
+          setLessons(
+            rows.filter(
+              (row: unknown): row is Lesson =>
+                !!row &&
+                typeof row === 'object' &&
+                typeof (row as Lesson).id === 'string' &&
+                typeof (row as Lesson).title === 'string' &&
+                typeof (row as Lesson).lessonNo === 'number'
+            )
+          );
+        })
+        .catch(() => {
+          if (!cancelled) setLessons([]);
+        });
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [deviceId, request, selectedStage]);
 
   const startSession = useCallback(
     async (stage: number) => {
@@ -296,6 +335,24 @@ export default function KiipPractice({ deviceId, locale: localeProp }: KiipPract
             </button>
           ))}
         </div>
+        {lessons.length > 0 && (
+          <div className={styles.lessonList}>
+            <h2 className={styles.lessonListTitle}>
+              {copy('kiip.lessons.title', { stage: 3 })}
+            </h2>
+            <div className={styles.lessonGrid}>
+              {lessons.map((lesson) => (
+                <div key={lesson.id} className={styles.lessonCard}>
+                  <span className={styles.stageNumber}>
+                    {copy('kiip.lessons.lessonNo', { no: lesson.lessonNo })}
+                  </span>
+                  <strong className={styles.stageTitle}>{lesson.title}</strong>
+                  {lesson.goal && <span className={styles.stageDesc}>{lesson.goal}</span>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
     );
   }
