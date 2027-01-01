@@ -198,6 +198,48 @@ export async function POST(request: NextRequest) {
     const stage = Number.isInteger(stageValue) && stageValue >= 1 && stageValue <= 6 ? stageValue : 1;
     const uiLocale = normalizeUiLocale(body?.locale);
 
+    if (action === 'get-lessons') {
+      // Lesson (과) original in the single DB. Fail-soft: before the
+      // 20270101_kiip_lessons migration is applied, return an empty list so
+      // the stage-select screen simply shows no lesson row.
+      const { data, error } = await supabase
+        .from('kiip_lessons')
+        .select('id, stage, lesson_no, title, goal, status')
+        .eq('stage', stage)
+        .eq('status', 'approved')
+        .order('lesson_no', { ascending: true })
+        .limit(50);
+
+      if (error) {
+        console.error('[kiip] get-lessons (migration pending?)', error);
+        return NextResponse.json({
+          success: true,
+          payload: { stage, lessons: [] },
+          traceId,
+        });
+      }
+
+      const lessons = ((data || []) as {
+        id: string;
+        stage: number;
+        lesson_no: number;
+        title: string;
+        goal: string | null;
+      }[]).map((row) => ({
+        id: row.id,
+        stage: row.stage,
+        lessonNo: row.lesson_no,
+        title: row.title,
+        ...(row.goal ? { goal: row.goal } : {}),
+      }));
+
+      return NextResponse.json({
+        success: true,
+        payload: { stage, lessons },
+        traceId,
+      });
+    }
+
     if (action === 'get-session') {
       const requestedCount = Number(body?.questionCount || KIIP_SESSION_QUESTION_COUNT);
       const questionCount = Math.min(
