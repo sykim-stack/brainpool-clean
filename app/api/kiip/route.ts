@@ -40,6 +40,27 @@ type UiExplanationRow = {
   explanation: string | null;
   vocabulary: string | null;
 };
+type LessonRow = {
+  id: string;
+  stage: number;
+  lesson_no: number;
+  title: string;
+  goal: string | null;
+};
+type LessonWordRow = {
+  id: string;
+  sort_order: number;
+  word: string;
+  meaning: string | null;
+  example: string | null;
+};
+type LessonGrammarRow = {
+  id: string;
+  sort_order: number;
+  pattern: string;
+  explanation: string | null;
+  examples: unknown;
+};
 
 /** Phase 2 tables are not in generated Supabase types yet. */
 type KiipSessionRow = {
@@ -160,6 +181,79 @@ async function fetchUiExplanation(
   };
 }
 
+function toPublicLesson(row: LessonRow) {
+  return {
+    id: row.id,
+    stage: row.stage,
+    lessonNo: row.lesson_no,
+    title: row.title,
+    ...(row.goal ? { goal: row.goal } : {}),
+  };
+}
+
+function parseGrammarExamples(value: unknown): { ko: string; vi?: string }[] {
+  if (!Array.isArray(value)) return [];
+  const examples: { ko: string; vi?: string }[] = [];
+  for (const item of value) {
+    if (typeof item === 'string' && item.trim()) {
+      examples.push({ ko: normalizeMultiline(item) });
+    } else if (item && typeof item === 'object') {
+      const record = item as Record<string, unknown>;
+      const ko = typeof record.ko === 'string' ? record.ko : '';
+      const vi = typeof record.vi === 'string' ? record.vi : '';
+      if (ko.trim()) {
+        examples.push({
+          ko: normalizeMultiline(ko),
+          ...(vi.trim() ? { vi: normalizeMultiline(vi) } : {}),
+        });
+      }
+    }
+  }
+  return examples;
+}
+
+async function fetchApprovedLesson(supabase: SupabaseClient, lessonId: string) {
+  return supabase
+    .from('kiip_lessons')
+    .select('id, stage, lesson_no, title, goal, status')
+    .eq('id', lessonId)
+    .eq('status', 'approved')
+    .limit(1)
+    .maybeSingle();
+}
+
+async function fetchLessonQuestionRows(supabase: SupabaseClient, lessonId: string) {
+  return supabase
+    .from('kiip_questions')
+    .select(
+      'id, stage, type, topic_key, answer_option_id, status, lesson_id, kiip_question_locales!inner(prompt, context, options, explanation, vocabulary)'
+    )
+    .eq('lesson_id', lessonId)
+    .eq('status', 'approved')
+    .eq('kiip_question_locales.locale', CONTENT_LOCALE)
+    .order('id', { ascending: true })
+    .limit(100);
+}
+
+async function createKiipSession(
+  supabase: SupabaseClient,
+  deviceId: string,
+  stage: number,
+  questionCount: number
+) {
+  return supabase
+    .from('kiip_sessions')
+    .insert({
+      device_id: deviceId,
+      stage,
+      question_count: questionCount,
+      score: 0,
+      status: 'in_progress',
+    } as never)
+    .select('id')
+    .single();
+}
+
 async function loadOwnedSession(
   supabase: SupabaseClient,
   sessionId: string,
@@ -219,23 +313,117 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      const lessons = ((data || []) as {
-        id: string;
-        stage: number;
-        lesson_no: number;
-        title: string;
-        goal: string | null;
-      }[]).map((row) => ({
-        id: row.id,
-        stage: row.stage,
-        lessonNo: row.lesson_no,
-        title: row.title,
-        ...(row.goal ? { goal: row.goal } : {}),
-      }));
+      const lessons = ((data || []) as LessonRow[]).map(toPublicLesson);
 
       return NextResponse.json({
         success: true,
         payload: { stage, lessons },
+        traceId,
+      });
+    }
+
+    if (action === 'get-lesson' || action === 'start-lesson-session') {
+      // Lesson detail / lesson quiz, read from the single DB original only.
+      // Questions reuse kiip_questions + locales; answers never leave the
+      // server — submit-answer / complete-session record the attempt.
+      const lessonId = String(body?.lessonId || '').trim();
+      if (!lessonId || lessonId.length > 100) {
+        return errorResponse('INVALID_REQUEST', '과를 확인할 수 없습니다.', traceId, 400);
+      }
+
+      const { data: lessonData, error: lessonError } = await fetchApprovedLesson(
+        supabase,
+        lessonId
+      );
+      if (lessonError) throw lessonError;
+      const lessonRow = lessonData as LessonRow | null;
+      if (!lessonRow) {
+        return errorResponse('INVALID_REQUEST', '과를 찾을 수 없습니다.', traceId, 404);
+      }
+      const lesson = toPublicLesson(lessonRow);
+
+      const { data: questionData, error: questionError } = await fetchLessonQuestionRows(
+        supabase,
+        lessonId
+      );
+      if (questionError) throw questionError;
+      const questions = ((questionData || []) as unknown as QuestionRow[])
+        .map(toQuestion)
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+        .map((item) => item.question);
+
+      if (action === 'start-lesson-session') {
+        const insertResult = await createKiipSession(
+          supabase,
+          deviceId,
+          lessonRow.stage,
+          questions.length
+        );
+        const sessionError = insertResult.error;
+        const sessionRow = insertResult.data as { id: string } | null;
+        if (sessionError || !sessionRow?.id) {
+          console.error('[kiip] lesson session insert', sessionError);
+          return errorResponse(
+            'DATABASE_UNAVAILABLE',
+            '연습 세션을 저장할 수 없습니다. 마이그레이션 적용 여부를 확인해 주세요.',
+            traceId,
+            503
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          payload: {
+            sessionId: sessionRow.id,
+            stage: lessonRow.stage,
+            lesson,
+            contentLocale: CONTENT_LOCALE,
+            uiLocale,
+            questionCount: questions.length,
+            questions,
+          },
+          traceId,
+        });
+      }
+
+      const { data: wordData, error: wordError } = await supabase
+        .from('kiip_lesson_words')
+        .select('id, sort_order, word, meaning, example')
+        .eq('lesson_id', lessonId)
+        .eq('status', 'approved')
+        .order('sort_order', { ascending: true })
+        .limit(200);
+      if (wordError) throw wordError;
+
+      const { data: grammarData, error: grammarError } = await supabase
+        .from('kiip_lesson_grammar')
+        .select('id, sort_order, pattern, explanation, examples')
+        .eq('lesson_id', lessonId)
+        .eq('status', 'approved')
+        .order('sort_order', { ascending: true })
+        .limit(50);
+      if (grammarError) throw grammarError;
+
+      return NextResponse.json({
+        success: true,
+        payload: {
+          lesson,
+          words: ((wordData || []) as LessonWordRow[]).map((row) => ({
+            id: row.id,
+            word: row.word,
+            ...(row.meaning ? { meaning: row.meaning } : {}),
+            ...(row.example ? { example: normalizeMultiline(row.example) } : {}),
+          })),
+          grammar: ((grammarData || []) as LessonGrammarRow[]).map((row) => ({
+            id: row.id,
+            pattern: row.pattern,
+            ...(row.explanation
+              ? { explanation: normalizeMultiline(row.explanation) }
+              : {}),
+            examples: parseGrammarExamples(row.examples),
+          })),
+          questionCount: questions.length,
+          questions,
+        },
         traceId,
       });
     }
@@ -259,18 +447,12 @@ export async function POST(request: NextRequest) {
         .slice(0, questionCount)
         .map((item) => item.question);
 
-      // kiip_sessions는 generated Database 타입에 없음 → insert/result 모두 단언
-      const insertResult = await supabase
-        .from('kiip_sessions')
-        .insert({
-          device_id: deviceId,
-          stage,
-          question_count: questions.length,
-          score: 0,
-          status: 'in_progress',
-        } as never)
-        .select('id')
-        .single();
+      const insertResult = await createKiipSession(
+        supabase,
+        deviceId,
+        stage,
+        questions.length
+      );
 
       const sessionError = insertResult.error;
       const sessionRow = insertResult.data as { id: string } | null;
